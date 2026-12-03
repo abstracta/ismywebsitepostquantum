@@ -1,0 +1,791 @@
+"use client";
+
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Check, Copy, Loader2 } from "lucide-react";
+import type { PillarStatus, SiteScoreReport } from "@/lib/scoring";
+import { ProviderMark } from "@/components/provider-logo";
+
+const PRESET_DOMAINS = [
+  "vercel.com",
+  "rauch.com",
+  "amazon.com",
+  "apple.com",
+  "cloudflare.com",
+  "chase.com",
+  "citi.com",
+  "google.com",
+];
+
+const AUTHORITY_LINKS: { phrase: string; url: string }[] = [
+  {
+    phrase: "X25519MLKEM768",
+    url: "https://en.wikipedia.org/wiki/Transport_Layer_Security#Post-quantum_key_exchange",
+  },
+  {
+    phrase: "SecP256r1MLKEM768",
+    url: "https://en.wikipedia.org/wiki/Transport_Layer_Security#Post-quantum_key_exchange",
+  },
+  {
+    phrase: "SecP384r1MLKEM1024",
+    url: "https://en.wikipedia.org/wiki/Transport_Layer_Security#Post-quantum_key_exchange",
+  },
+  {
+    phrase: "The NSA advisory",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "NSA interim PKI guidance",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "NSA interim guidance",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "NSA guidance",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "independent analysis",
+    url: "https://words.filippo.io/nsa-advisory/",
+  },
+  {
+    phrase: "Merkle Tree Certificates",
+    url: "https://blog.google/security/cultivating-a-robust-and-efficient-quantum-safe-https/",
+  },
+  {
+    phrase: "RFC 10024",
+    url: "https://www.rfc-editor.org/info/rfc10024/",
+  },
+  {
+    phrase: "RFC 8996",
+    url: "https://www.rfc-editor.org/info/rfc8996/",
+  },
+  {
+    phrase: "CA/Browser Forum",
+    url: "https://cabforum.org/2025/04/11/ballot-sc081v3-introduce-schedule-of-reducing-validity-and-data-reuse-periods/",
+  },
+  {
+    phrase: "CNSA 1.0",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "final NIST standard",
+    url: "https://csrc.nist.gov/pubs/fips/203/final",
+  },
+  {
+    phrase: "steps below",
+    url: "#next-steps",
+  },
+];
+
+const AUTHORITY_REGEX = new RegExp(
+  `(${AUTHORITY_LINKS.map((item) => item.phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`,
+  "g"
+);
+
+const AUTHORITY_URL_MAP = new Map(AUTHORITY_LINKS.map((item) => [item.phrase, item.url]));
+
+function LinkedCopy({ text }: { text: string }) {
+  const parts = text.split(AUTHORITY_REGEX);
+  return (
+    <>
+      {parts.map((part, idx) => {
+        const url = AUTHORITY_URL_MAP.get(part);
+        if (!url) return <Fragment key={idx}>{part}</Fragment>;
+        const isHash = url.startsWith("#");
+        return (
+          <a
+            key={idx}
+            href={url}
+            target={isHash ? undefined : "_blank"}
+            rel={isHash ? undefined : "noreferrer"}
+            className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+          >
+            {part}
+          </a>
+        );
+      })}
+    </>
+  );
+}
+
+function gradeColor(grade: SiteScoreReport["grade"]) {
+  if (grade.startsWith("A")) return "text-[#0a7f53]";
+  if (grade === "C") return "text-[#b45309]";
+  if (grade === "D" || grade === "F") return "text-[#cb2431]";
+  return "text-[#171717]";
+}
+
+function barColor(status: PillarStatus) {
+  if (status === "post-quantum") return "bg-[#0a7f53]";
+  if (status === "weak") return "bg-[#cb2431]";
+  if (status === "interim") return "bg-[#171717]";
+  return "bg-[#b45309]";
+}
+
+function statusTextColor(status: PillarStatus) {
+  if (status === "post-quantum") return "text-[#0a7f53]";
+  if (status === "weak") return "text-[#cb2431]";
+  if (status === "interim") return "text-[#666666]";
+  return "text-[#b45309]";
+}
+
+function dotColor(status: "pass" | "info" | "warn" | "fail") {
+  switch (status) {
+    case "pass":
+      return "bg-[#0a7f53]";
+    case "info":
+      return "bg-[#a3a3a3]";
+    case "warn":
+      return "bg-[#b45309]";
+    case "fail":
+      return "bg-[#cb2431]";
+  }
+}
+
+export function Scanner({ initialDomain }: { initialDomain?: string }) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [report, setReport] = useState<SiteScoreReport | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [showWatermark, setShowWatermark] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const watermarkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const metaHeldRef = useRef(false);
+  const lastMetaTsRef = useRef(0);
+  const motionTrailRef = useRef<{ x: number; y: number; t: number }[]>([]);
+
+  const flashWatermark = useCallback((durationMs = 4500) => {
+    setShowWatermark(true);
+    if (watermarkTimerRef.current) {
+      clearTimeout(watermarkTimerRef.current);
+    }
+    watermarkTimerRef.current = setTimeout(() => {
+      if (!metaHeldRef.current) {
+        setShowWatermark(false);
+      }
+    }, durationMs);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Meta" || e.metaKey || e.key === "PrintScreen") {
+        if (e.key === "Meta") metaHeldRef.current = true;
+        lastMetaTsRef.current = performance.now();
+        flashWatermark(5500);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Meta") {
+        metaHeldRef.current = false;
+        flashWatermark(2500);
+      }
+    };
+    const onBlur = () => {
+      // macOS Cmd+Shift+4/5 blurs the browser right after Meta is pressed
+      if (metaHeldRef.current || performance.now() - lastMetaTsRef.current < 1500) {
+        metaHeldRef.current = false;
+        flashWatermark(6000);
+      }
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      const now = performance.now();
+      const trail = motionTrailRef.current;
+      trail.push({ x: e.clientX, y: e.clientY, t: now });
+      // Keep ~1.4s of recent pointer motion
+      while (trail.length > 0 && now - trail[0].t > 1400) {
+        trail.shift();
+      }
+      if (trail.length < 8) return;
+
+      const start = trail[0];
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      const adx = Math.abs(dx);
+      const ady = Math.abs(dy);
+
+      // Require a wide, deliberate straight diagonal sweep matching a full-card screenshot box
+      if (adx >= 320 && ady >= 180) {
+        const slope = ady / adx;
+        if (slope >= 0.3 && slope <= 2.2) {
+          let pathLen = 0;
+          for (let i = 1; i < trail.length; i++) {
+            pathLen += Math.hypot(trail[i].x - trail[i - 1].x, trail[i].y - trail[i - 1].y);
+          }
+          const netDist = Math.hypot(dx, dy);
+          if (pathLen > 0 && netDist / pathLen >= 0.85) {
+            flashWatermark(4500);
+            motionTrailRef.current = [];
+          }
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("pointermove", onPointerMove);
+      if (watermarkTimerRef.current) clearTimeout(watermarkTimerRef.current);
+    };
+  }, [flashWatermark]);
+
+  const runCheck = useCallback(async (targetDomain: string, updateUrl = true) => {
+    const trimmed = targetDomain.trim();
+    if (!trimmed) return;
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    if (inputRef.current) {
+      inputRef.current.value = trimmed;
+    }
+    setLoading(true);
+    setError(null);
+
+    if (updateUrl && typeof window !== "undefined") {
+      const clean = trimmed
+        .toLowerCase()
+        .replace(/^https?:\/\//, "")
+        .split("/")[0];
+      window.history.replaceState({}, "", `/${encodeURIComponent(clean)}`);
+      document.title = `${clean} - Is my website post-quantum?`;
+    }
+
+    try {
+      const res = await fetch("/api/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ domain: trimmed }),
+        signal: controller.signal,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Unable to scan this domain.");
+      }
+      const nextReport = data as SiteScoreReport;
+      setReport(nextReport);
+      if (typeof document !== "undefined") {
+        document.title = `${nextReport.domain} - Is my website post-quantum?`;
+      }
+    } catch (err) {
+      if ((err as Error).name === "AbortError") return;
+      setReport(null);
+      setError(err instanceof Error ? err.message : "Failed to inspect domain.");
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    // Desktop-only autofocus fallback (handles SPA/bfcache restores where the pre-hydration script did not run)
+    const active = document.activeElement;
+    if (
+      el &&
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(hover: hover) and (pointer: fine)").matches &&
+      (!active || active === document.body || active === document.documentElement)
+    ) {
+      el.focus({ preventScroll: true });
+      if (el.value) {
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    }
+
+    // Support both /<domain> (ISR) and legacy /?domain=<domain> links without forcing SSR on /
+    const queryDomain =
+      !initialDomain && typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("domain")?.trim()
+        : undefined;
+    const autoDomain = initialDomain || queryDomain;
+
+    // If the user already typed a different domain before hydration, do not clobber it with initialDomain
+    const currentValue = el?.value.trim() ?? "";
+    if (autoDomain && (!currentValue || currentValue === autoDomain.trim())) {
+      void runCheck(autoDomain, Boolean(queryDomain));
+    }
+  }, [initialDomain, runCheck]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const rawValue = inputRef.current?.value ?? "";
+    if (!rawValue.trim()) {
+      inputRef.current?.focus();
+      return;
+    }
+    void runCheck(rawValue);
+  };
+
+  const handleCopyShare = async () => {
+    if (!report || typeof window === "undefined") return;
+    const shareUrl = `${window.location.origin}/${encodeURIComponent(report.domain)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleReset = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    abortRef.current?.abort();
+    if (inputRef.current) {
+      inputRef.current.value = "";
+    }
+    setReport(null);
+    setError(null);
+    setLoading(false);
+    setCopied(false);
+    if (typeof window !== "undefined") {
+      window.history.replaceState({}, "", "/");
+      document.title = "Is my website post-quantum?";
+      if (window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) {
+        inputRef.current?.focus({ preventScroll: true });
+      }
+    }
+  };
+
+  return (
+    <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 pt-14 pb-10 sm:px-6 sm:pt-20 sm:pb-12">
+      {/* Centered Hero */}
+      <header className="mx-auto w-full text-center">
+        <h1 className="whitespace-nowrap text-[clamp(20px,5.3vw,44px)] leading-[1.15] font-semibold tracking-[-0.03em] text-[#171717]">
+          <a
+            href="/"
+            onClick={handleReset}
+            className="text-inherit no-underline hover:no-underline focus:outline-none"
+          >
+            Is my website post-quantum?
+          </a>
+        </h1>
+        <p className="mx-auto mt-3.5 max-w-lg text-[14px] leading-[1.6] text-[#666666] sm:mt-4 sm:text-[15px]">
+          Check whether a domain protects visitor traffic with hybrid post-quantum TLS (
+          <a
+            href="https://en.wikipedia.org/wiki/Transport_Layer_Security#Post-quantum_key_exchange"
+            target="_blank"
+            rel="noreferrer"
+            className="font-mono text-[13px] text-[#171717] underline decoration-[#d4d4d4] underline-offset-2 transition hover:decoration-[#171717]"
+          >
+            X25519MLKEM768
+          </a>
+          ) and inspect its certificate chain.
+        </p>
+
+        {/* Centered Search Input */}
+        <form
+          action="/"
+          method="get"
+          onSubmit={handleSubmit}
+          className="mx-auto mt-7 flex max-w-xl flex-col gap-2 sm:mt-8 sm:flex-row"
+        >
+          <input
+            ref={inputRef}
+            id="domain-input"
+            name="domain"
+            type="text"
+            defaultValue={initialDomain ?? ""}
+            placeholder="vercel.com"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            inputMode="url"
+            enterKeyHint="go"
+            aria-label="Website domain"
+            className="h-11 w-full flex-1 rounded-md border border-[#e5e5e5] bg-white px-3.5 font-mono text-[16px] text-[#171717] outline-none transition placeholder:text-[#a3a3a3] focus:border-[#171717] sm:text-[14px]"
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-[#171717] px-4 text-[14px] font-medium text-white transition hover:bg-[#333333] disabled:cursor-not-allowed disabled:opacity-40 sm:w-32"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Checking
+              </>
+            ) : (
+              "Check"
+            )}
+          </button>
+        </form>
+
+        {/* Minimal Preset Links */}
+        <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[13px] text-[#666666] sm:mt-4 sm:gap-x-3.5">
+          {PRESET_DOMAINS.map((d) => (
+            <button
+              key={d}
+              type="button"
+              onClick={() => void runCheck(d)}
+              className="whitespace-nowrap py-1 font-mono text-[12px] text-[#666666] underline-offset-4 transition hover:text-[#171717] hover:underline"
+            >
+              {d}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {/* Main Content Slot (flex-1 keeps footer anchored consistently without jumping) */}
+      <div className="w-full flex-1">
+        {/* Error */}
+        {error && (
+          <div className="mx-auto mt-10 w-full max-w-xl border-t border-[#e5e5e5] pt-6 text-center">
+            <p className="text-[14px] font-medium text-[#cb2431]">Unable to inspect domain</p>
+            <p className="mt-1 text-[14px] text-[#666666]">{error}</p>
+          </div>
+        )}
+
+        {/* Loading (first scan) */}
+        {loading && !report && (
+          <div className="mx-auto mt-12 w-full max-w-xl border-t border-[#eaeaea] pt-10 text-center">
+            <Loader2 className="mx-auto h-5 w-5 animate-spin text-[#666666]" />
+            <p className="mt-3 text-[14px] text-[#666666]">
+              Running live TLS 1.3 handshake and inspecting certificate chain
+            </p>
+          </div>
+        )}
+
+        {/* Results */}
+        {report && (
+          <div
+            className={`mt-14 w-full border-t border-[#eaeaea] pt-10 transition-opacity duration-150 ${
+              loading ? "opacity-50" : "opacity-100"
+            }`}
+          >
+          {/* Top Answer & Score */}
+          <section className="flex flex-col justify-between gap-6 sm:flex-row sm:items-start">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h2 className="font-mono text-[16px] font-medium text-[#171717]">
+                  {report.domain}
+                </h2>
+                {report.provider && <ProviderMark provider={report.provider} />}
+                <span className="font-mono text-[12px] text-[#8f8f8f]">
+                  {report.resolvedIp} · {report.durationMs}ms
+                </span>
+              </div>
+
+              <p
+                className={`mt-2 text-[24px] leading-[1.2] font-semibold tracking-[-0.02em] ${
+                  report.noActionNeeded ? "text-[#0a7f53]" : "text-[#171717]"
+                }`}
+              >
+                {report.verdict}
+              </p>
+
+              <p className="mt-2.5 max-w-xl text-[15px] leading-[1.6] text-[#4d4d4d]">
+                <LinkedCopy text={report.summary} />
+              </p>
+            </div>
+
+            <div className="flex w-full shrink-0 items-end justify-between gap-4 sm:w-auto sm:flex-col sm:items-end sm:gap-2">
+              <div className="text-left sm:text-right">
+                <div
+                  aria-hidden={!showWatermark}
+                  className={`mb-1 h-4 select-none pointer-events-none font-mono text-[12px] tracking-[-0.01em] text-[#666666] transition-opacity duration-150 ${
+                    showWatermark ? "opacity-100" : "opacity-0"
+                  }`}
+                >
+                  ismywebsitepostquantum.com
+                </div>
+                <div className="flex items-baseline gap-2 tabular-nums sm:justify-end">
+                  <span
+                    className={`text-[40px] leading-none font-semibold tracking-[-0.03em] ${gradeColor(report.grade)}`}
+                  >
+                    {report.overallScore}
+                  </span>
+                  <span className="text-[15px] text-[#8f8f8f]">/ 100</span>
+                  <span className={`ml-1 text-[20px] font-semibold ${gradeColor(report.grade)}`}>
+                    {report.grade}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 text-[12px] text-[#666666]">
+                <button
+                  type="button"
+                  onClick={handleCopyShare}
+                  className="inline-flex items-center gap-1 transition hover:text-[#171717]"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy link
+                    </>
+                  )}
+                </button>
+                <a
+                  href={`/api/check?domain=${encodeURIComponent(report.domain)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-mono transition hover:text-[#171717]"
+                >
+                  JSON
+                </a>
+              </div>
+            </div>
+          </section>
+
+          {/* Shared-scale Square Score Bars */}
+          <section className="mt-8 grid grid-cols-1 gap-4 border-t border-[#eaeaea] pt-6 sm:grid-cols-2 sm:gap-8">
+            <div>
+              <div className="mb-2 flex items-baseline justify-between text-[13px]">
+                <span className="font-medium text-[#171717]">Traffic encryption</span>
+                <span className="tabular-nums text-[#666666]">
+                  <strong className="font-medium text-[#171717]">{report.traffic.score}</strong> /{" "}
+                  {report.traffic.maxScore}
+                </span>
+              </div>
+              <div className="flex h-2 w-full bg-[#f0f0f0]">
+                <div
+                  className={`h-full transition-all duration-500 ${barColor(report.traffic.status)}`}
+                  style={{
+                    width: `${(report.traffic.score / report.traffic.maxScore) * 100}%`,
+                  }}
+                />
+              </div>
+              <p className={`mt-2 text-[12px] ${statusTextColor(report.traffic.status)}`}>
+                {report.traffic.label}
+              </p>
+            </div>
+
+            <div>
+              <div className="mb-2 flex items-baseline justify-between text-[13px]">
+                <span className="font-medium text-[#171717]">Certificates</span>
+                <span className="tabular-nums text-[#666666]">
+                  <strong className="font-medium text-[#171717]">
+                    {report.certificates.score}
+                  </strong>{" "}
+                  / {report.certificates.maxScore}
+                </span>
+              </div>
+              <div className="flex h-2 w-full bg-[#f0f0f0]">
+                <div
+                  className={`h-full transition-all duration-500 ${barColor(report.certificates.status)}`}
+                  style={{
+                    width: `${(report.certificates.score / report.certificates.maxScore) * 100}%`,
+                  }}
+                />
+              </div>
+              <p className={`mt-2 text-[12px] ${statusTextColor(report.certificates.status)}`}>
+                {report.certificates.label}
+              </p>
+            </div>
+          </section>
+
+          {/* Detailed Two-Column Evidence */}
+          <section className="mt-10 grid grid-cols-1 gap-10 border-t border-[#eaeaea] pt-8 sm:grid-cols-2">
+            {/* Traffic Encryption */}
+            <div>
+              <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+                Traffic encryption
+              </h3>
+              <p className="mt-1.5 text-[13px] leading-[1.6] text-[#666666]">
+                <LinkedCopy text={report.traffic.summary} />
+              </p>
+
+              <dl className="mt-5 divide-y divide-[#f0f0f0] border-t border-[#f0f0f0] text-[13px]">
+                {report.traffic.checks.map((c) => (
+                  <div key={c.label} className="flex items-baseline justify-between gap-4 py-2.5">
+                    <dt className="flex items-center gap-2 text-[#666666]">
+                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor(c.status)}`} />
+                      <span>{c.label}</span>
+                    </dt>
+                    <dd
+                      className={`text-right text-[#171717] ${
+                        c.mono ? "font-mono text-[12px]" : ""
+                      }`}
+                    >
+                      {c.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            {/* Certificates */}
+            <div>
+              <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+                Certificates
+              </h3>
+              <p className="mt-1.5 text-[13px] leading-[1.6] text-[#666666]">
+                <LinkedCopy text={report.certificates.summary} />
+              </p>
+
+              <dl className="mt-5 divide-y divide-[#f0f0f0] border-t border-[#f0f0f0] text-[13px]">
+                {report.certificates.checks.map((c) => (
+                  <div key={c.label} className="flex items-baseline justify-between gap-4 py-2.5">
+                    <dt className="flex items-center gap-2 text-[#666666]">
+                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor(c.status)}`} />
+                      <span>{c.label}</span>
+                    </dt>
+                    <dd
+                      className={`text-right text-[#171717] ${
+                        c.mono ? "font-mono text-[12px]" : ""
+                      }`}
+                    >
+                      {c.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </section>
+
+          {/* Certificate Chain Table */}
+          {report.chain.length > 0 && (
+            <section className="mt-10 border-t border-[#eaeaea] pt-8">
+              <div className="flex items-baseline justify-between gap-4">
+                <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+                  Certificate chain
+                </h3>
+                <span
+                  aria-hidden={!showWatermark}
+                  className={`select-none pointer-events-none font-mono text-[12px] tracking-[-0.01em] text-[#666666] transition-opacity duration-150 ${
+                    showWatermark ? "opacity-100" : "opacity-0"
+                  }`}
+                >
+                  ismywebsitepostquantum.com
+                </span>
+              </div>
+
+              <div className="-mx-4 mt-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+                <table className="w-full border-collapse text-left text-[13px]">
+                  <thead>
+                    <tr className="border-b border-[#eaeaea] text-[12px] font-medium text-[#666666]">
+                      <th scope="col" className="pb-2.5 pr-4 font-medium">
+                        Role
+                      </th>
+                      <th scope="col" className="pb-2.5 pr-4 font-medium">
+                        Subject
+                      </th>
+                      <th scope="col" className="pb-2.5 pr-4 font-medium">
+                        Public key
+                      </th>
+                      <th scope="col" className="pb-2.5 pr-4 font-medium">
+                        Signature
+                      </th>
+                      <th scope="col" className="pb-2.5 text-right font-medium">
+                        Lifetime
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#f2f2f2]">
+                    {report.chain.map((cert, i) => (
+                      <tr key={cert.fingerprint256 || i} className="align-baseline">
+                        <td className="py-2.5 pr-4 capitalize text-[#666666]">{cert.role}</td>
+                        <td className="py-2.5 pr-4 text-[#171717]">
+                          <div className="max-w-[240px] truncate" title={cert.subject}>
+                            {cert.subject}
+                          </div>
+                        </td>
+                        <td className="py-2.5 pr-4 font-mono text-[12px] whitespace-nowrap text-[#171717]">
+                          {cert.crypto.publicKeyLabel}
+                        </td>
+                        <td className="py-2.5 pr-4 font-mono text-[12px] whitespace-nowrap text-[#666666]">
+                          {cert.crypto.signatureAlgorithm}
+                        </td>
+                        <td className="py-2.5 text-right tabular-nums whitespace-nowrap text-[#666666]">
+                          {cert.lifetimeDays.toLocaleString()}d
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {/* Next Steps */}
+          {report.recommendations.length > 0 && (
+            <section id="next-steps" className="mt-10 scroll-mt-8 border-t border-[#eaeaea] pt-8">
+              <div className="flex items-baseline justify-between gap-4">
+                <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
+                  {report.noActionNeeded ? "Status" : "Recommended next steps"}
+                </h3>
+                <span
+                  aria-hidden={!showWatermark}
+                  className={`select-none pointer-events-none font-mono text-[12px] tracking-[-0.01em] text-[#666666] transition-opacity duration-150 ${
+                    showWatermark ? "opacity-100" : "opacity-0"
+                  }`}
+                >
+                  ismywebsitepostquantum.com
+                </span>
+              </div>
+
+              <ul className="mt-4 divide-y divide-[#f2f2f2]">
+                {report.recommendations.map((rec) => (
+                  <li key={rec.title} className="py-3 first:pt-0">
+                    <p
+                      className={`text-[14px] font-medium ${
+                        rec.priority === "good" ? "text-[#0a7f53]" : "text-[#171717]"
+                      }`}
+                    >
+                      {rec.title}
+                    </p>
+                    <p className="mt-1 text-[13px] leading-[1.6] text-[#666666]">
+                      <LinkedCopy text={rec.detail} />
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+      </div>
+
+      {/* Minimal Footer */}
+      <footer className="mt-16 border-t border-[#eaeaea] pt-8 text-center">
+        <p className="mx-auto max-w-xl text-[13px] leading-[1.6] text-[#666666]">
+          Scores combine traffic encryption (60 pts) and X.509 certificate chain readiness (40 pts)
+          based on observable network checks (
+          <a
+            href="https://github.com/rauchg/ismywebsitepostquantum#scoring-algorithm-100-points"
+            target="_blank"
+            rel="noreferrer"
+            className="text-[#333333] underline underline-offset-2 transition hover:text-[#171717]"
+          >
+            scoring table
+          </a>
+          ). This check is open source and derived from the best available information. MIT
+          licensed and contributions welcome on{" "}
+          <a
+            href="https://github.com/rauchg/ismywebsitepostquantum"
+            target="_blank"
+            rel="noreferrer"
+            className="text-[#333333] underline underline-offset-2 transition hover:text-[#171717]"
+          >
+            GitHub
+          </a>
+          {" - made by "}
+          <a
+            href="https://x.com/rauchg"
+            target="_blank"
+            rel="noreferrer"
+            className="text-[#333333] underline underline-offset-2 transition hover:text-[#171717]"
+          >
+            @rauchg
+          </a>
+          .
+        </p>
+      </footer>
+    </div>
+  );
+}

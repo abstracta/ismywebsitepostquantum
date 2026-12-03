@@ -1,0 +1,592 @@
+import type { CertChainItem, FullTlsProbeResult, TriState } from "./tls-probe";
+import type { ProviderInfo } from "@/components/provider-logo";
+
+export type PillarStatus = "post-quantum" | "interim" | "classical" | "weak";
+
+export interface PillarEvaluation {
+  score: number;
+  maxScore: number;
+  status: PillarStatus;
+  label: string;
+  headline: string;
+  summary: string;
+  checks: {
+    label: string;
+    value: string;
+    mono?: boolean;
+    status: "pass" | "info" | "warn" | "fail";
+  }[];
+}
+
+export interface SiteScoreReport {
+  domain: string;
+  resolvedIp: string;
+  scannedAt: string;
+  durationMs: number;
+  provider: ProviderInfo | null;
+  noActionNeeded: boolean;
+  overallScore: number;
+  grade: "A+" | "A" | "A-" | "B+" | "B" | "C" | "D" | "F";
+  verdict: string;
+  summary: string;
+  traffic: PillarEvaluation;
+  certificates: PillarEvaluation;
+  chain: CertChainItem[];
+  recommendations: {
+    priority: "now" | "next" | "good";
+    title: string;
+    detail: string;
+  }[];
+  raw: {
+    tlsVersion: string;
+    minTlsVersion: "TLSv1.0" | "TLSv1.1" | "TLSv1.2" | "TLSv1.3" | "inconclusive";
+    acceptsRsaKeyExchange: TriState;
+    rsaKeyExchangeCipher: string | null;
+    cipherSuite: string;
+    keyExchangeGroup: string | null;
+    keyExchangeHex: string | null;
+    helloRetryRequest: boolean;
+    forwardSecrecy: boolean;
+    authorized: boolean;
+    authorizationError: string | null;
+    certificatesAvailable: boolean;
+    serverHeader: string | null;
+    probeMethod: string;
+  };
+}
+
+type CertTier = "post-quantum" | "interim" | "rsa-2048" | "non-cnsa-ecc" | "weak";
+
+const TIER_RANK: Record<CertTier, number> = {
+  weak: 0,
+  "non-cnsa-ecc": 1,
+  "rsa-2048": 2,
+  interim: 3,
+  "post-quantum": 4,
+};
+
+function classifyCertKey(cert: CertChainItem): CertTier {
+  const { publicKeyType, publicKeyBits, curve, isKeyPostQuantum, isSignatureWeak } = cert.crypto;
+
+  if (isSignatureWeak) return "weak";
+  if (isKeyPostQuantum) return "post-quantum";
+
+  // CNSA 1.0 / NSA Dec 2026 interim list accepts P-384, P-521, and RSA-3072+.
+  // Elliptic curves other than P-384/P-521 (P-256, secp256k1) and EdDSA (Ed25519, Ed448)
+  // are excluded from that approved interim set.
+  if (publicKeyType === "ECDSA") {
+    if (curve === "P-384" || curve === "P-521") return "interim";
+    if (curve === "P-256" || curve === "secp256k1") return "non-cnsa-ecc";
+  }
+  if (publicKeyType === "Ed25519" || publicKeyType === "Ed448") {
+    return "non-cnsa-ecc";
+  }
+
+  if (publicKeyType === "RSA") {
+    if ((publicKeyBits ?? 0) >= 3072) return "interim";
+    if ((publicKeyBits ?? 0) >= 2048) return "rsa-2048";
+    return "weak";
+  }
+
+  return "weak";
+}
+
+function weakestTier(tiers: CertTier[]): CertTier {
+  return tiers.reduce((worst, current) => (TIER_RANK[current] < TIER_RANK[worst] ? current : worst));
+}
+
+export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
+  const kx = probe.keyExchange;
+  const certs = probe.certificates;
+  const leaf = certs.chain[0];
+  const intermediates = certs.chain.filter((c) => c.role === "intermediate");
+
+  // --- PILLAR 1: TRAFFIC ENCRYPTION (60 pts) ---
+  let kxScore = 0;
+  let trafficStatus: PillarStatus = "weak";
+  let trafficLabel = "Legacy";
+  let trafficHeadline = "Classical key exchange";
+  let trafficSummary = "";
+
+  const group = kx.keyExchangeGroup;
+  if (group?.category === "pq-hybrid" || group?.category === "pq-pure") {
+    kxScore = 45;
+    trafficStatus = "post-quantum";
+    trafficLabel = "Post-quantum active";
+    trafficHeadline =
+      group.category === "pq-pure"
+        ? `${group.name} post-quantum key exchange`
+        : `${group.name} hybrid key exchange`;
+    trafficSummary = `Browsers that support ${group.name} (current Chrome, Edge, Firefox, and Safari) get post-quantum key exchange here, which protects recorded traffic from known future decryption. Older clients still use classical key exchange.`;
+  } else if (group?.category === "pq-legacy-draft") {
+    kxScore = 30;
+    trafficStatus = "interim";
+    trafficLabel = "Legacy PQ draft";
+    trafficHeadline = `${group.name} (pre-standard draft)`;
+    trafficSummary =
+      "Negotiates the pre-standard Kyber draft rather than standardized ML-KEM (X25519MLKEM768). Update your TLS stack to the final NIST standard.";
+  } else if (group?.category === "classical-interim") {
+    kxScore = 18;
+    trafficStatus = "interim";
+    trafficLabel = "Classical interim";
+    trafficHeadline = `Classical ${group.name} key exchange`;
+    trafficSummary = `Uses classical ${group.name} key exchange with no ML-KEM, so traffic recorded today could be decrypted later. Enabling X25519MLKEM768 is the highest-impact fix, and it is usually a setting at your CDN, load balancer, or TLS library.`;
+  } else if (group?.category === "classical-256-ecc") {
+    kxScore = 0;
+    trafficStatus = "classical";
+    trafficLabel = "Classical 256-bit ECC";
+    trafficHeadline = `Classical ${group.name} key exchange`;
+    trafficSummary = `Uses classical ${group.name} key exchange with no ML-KEM, so traffic recorded today could be decrypted later. Enabling X25519MLKEM768 is the highest-impact fix, and it is usually a setting at your CDN, load balancer, or TLS library.`;
+  } else if (kx.forwardSecrecy) {
+    kxScore = 0;
+    trafficStatus = "classical";
+    trafficLabel = "Classical key exchange";
+    trafficHeadline = "Classical ephemeral key exchange";
+    trafficSummary =
+      "Provides classical forward secrecy, with no post-quantum key exchange negotiated.";
+  } else {
+    kxScore = 0;
+    trafficStatus = "weak";
+    trafficLabel = "No forward secrecy";
+    trafficHeadline = "Legacy key exchange";
+    trafficSummary =
+      "Connection lacks forward secrecy and post-quantum key exchange. Upgrade to TLS 1.3 with ML-KEM hybrid key exchange.";
+  }
+
+  const legacyTlsEnabled = probe.minTlsVersion === "TLSv1.0" || probe.minTlsVersion === "TLSv1.1";
+
+  let protoScore = 0;
+  if (kx.tlsVersion === "TLSv1.3") {
+    protoScore = legacyTlsEnabled ? 5 : 15;
+  } else if (kx.tlsVersion === "TLSv1.2" && kx.forwardSecrecy) {
+    protoScore = legacyTlsEnabled ? 0 : 8;
+  } else {
+    protoScore = 0;
+  }
+
+  const trafficScore = kxScore + protoScore;
+  const trafficChecks: PillarEvaluation["checks"] = [
+    {
+      label: "Key exchange",
+      value: group ? `${group.name} (${group.hex})` : "Classical",
+      mono: true,
+      status:
+        group?.category === "pq-hybrid" || group?.category === "pq-pure"
+          ? "pass"
+          : group?.category === "pq-legacy-draft" || group?.category === "classical-interim"
+            ? "warn"
+            : "fail",
+    },
+    {
+      label: "Protocol",
+      value: kx.tlsVersion,
+      mono: true,
+      status: kx.tlsVersion === "TLSv1.3" ? "pass" : kx.tlsVersion === "TLSv1.2" ? "warn" : "fail",
+    },
+    {
+      label: "Min TLS version",
+      value:
+        probe.minTlsVersion === "inconclusive"
+          ? "Inconclusive (probe timed out)"
+          : legacyTlsEnabled
+            ? `${probe.minTlsVersion} (deprecated)`
+            : probe.minTlsVersion,
+      mono: probe.minTlsVersion !== "inconclusive",
+      status:
+        probe.minTlsVersion === "inconclusive" ? "info" : legacyTlsEnabled ? "fail" : "pass",
+    },
+    {
+      label: "Symmetric cipher",
+      value: `${kx.symmetricAlgorithm} (${kx.symmetricBits}-bit)`,
+      mono: true,
+      status: kx.symmetricBits >= 256 ? "pass" : kx.symmetricBits >= 128 ? "info" : "fail",
+    },
+    {
+      label: "Forward secrecy",
+      value: kx.forwardSecrecy ? "Enabled" : "Not enabled",
+      status: kx.forwardSecrecy ? "pass" : "fail",
+    },
+    {
+      label: "TLS 1.2 RSA key exchange",
+      value:
+        probe.acceptsRsaKeyExchange === "accepted"
+          ? "Accepted (non-PFS)"
+          : probe.acceptsRsaKeyExchange === "rejected"
+            ? "Disabled"
+            : "Inconclusive",
+      status:
+        probe.acceptsRsaKeyExchange === "accepted"
+          ? "warn"
+          : probe.acceptsRsaKeyExchange === "rejected"
+            ? "pass"
+            : "info",
+    },
+  ];
+
+  // --- PILLAR 2: CERTIFICATES / AUTHENTICATION (40 pts) ---
+  let certKeyScore = 0;
+  let certHygieneScore = 0;
+  let certStatus: PillarStatus = "weak";
+  let certLabel = "Unavailable";
+  let certHeadline = "Certificate inspection unavailable";
+  let certSummary = "";
+  let weakLinkIntermediate: CertChainItem | null = null;
+  let effectiveChainTier: CertTier = "weak";
+
+  if (!certs.available) {
+    certStatus = "weak";
+    certLabel = "Inspection failed";
+    certHeadline = "Could not inspect certificate chain";
+    certSummary =
+      certs.error ||
+      "The standard TLS certificate handshake did not complete (for example, on a server restricted to legacy TLS 1.0/1.1 or non-standard groups).";
+  } else if (leaf) {
+    // Authentication is only as strong as the weakest non-root certificate in the chain.
+    const nonRootCerts = [leaf, ...intermediates];
+    const tiers = nonRootCerts.map(classifyCertKey);
+    const leafTier = tiers[0];
+    const chainTier = weakestTier(tiers);
+    effectiveChainTier = chainTier;
+
+    if (intermediates.length > 0 && TIER_RANK[chainTier] < TIER_RANK[leafTier]) {
+      weakLinkIntermediate =
+        intermediates.find((c) => classifyCertKey(c) === chainTier) ?? null;
+    }
+
+    const allPQ =
+      chainTier === "post-quantum" &&
+      nonRootCerts.every((c) => c.crypto.isKeyPostQuantum && c.crypto.isSignaturePostQuantum);
+
+    const anyWeak = chainTier === "weak" || leaf.isExpired || !certs.authorized;
+
+    if (anyWeak) {
+      certKeyScore = certs.authorized && !leaf.isExpired ? 4 : 0;
+      certHygieneScore = 0;
+      certStatus = "weak";
+      certLabel = !certs.authorized
+        ? "Untrusted chain"
+        : leaf.isExpired
+          ? "Expired"
+          : "Weak cryptography";
+      certHeadline = `${leaf.crypto.publicKeyLabel} (${certLabel})`;
+      certSummary = !certs.authorized
+        ? `Certificate chain failed validation (${certs.authorizationError || "untrusted"}).`
+        : leaf.isExpired
+          ? "The server certificate is expired."
+          : "Certificate chain uses weak or deprecated cryptographic parameters (such as RSA < 2048 or SHA-1).";
+    } else if (allPQ) {
+      certKeyScore = 28;
+      certHygieneScore = 12;
+      certStatus = "post-quantum";
+      certLabel = "Post-quantum certified";
+      certHeadline = `${leaf.crypto.publicKeyLabel} certificate chain`;
+      certSummary =
+        "The full presented certificate chain uses standardized post-quantum signatures (ML-DSA or SLH-DSA).";
+    } else {
+      if (chainTier === "interim") {
+        certKeyScore = 24;
+        certStatus = "interim";
+        certLabel =
+          leafTier === "post-quantum"
+            ? "PQ leaf / interim intermediate"
+            : "Strong classical interim";
+        certHeadline =
+          leafTier === "post-quantum"
+            ? `${leaf.crypto.publicKeyLabel} leaf under ${weakLinkIntermediate?.crypto.publicKeyLabel ?? "classical"} CA`
+            : `${leaf.crypto.publicKeyLabel} certificate chain`;
+        certSummary =
+          "Uses P-384, P-521, or RSA-3072+ across the leaf and intermediate chain, aligning with NSA interim guidance while public WebPKI transitions to Merkle Tree Certificates.";
+      } else if (chainTier === "rsa-2048") {
+        certKeyScore = 18;
+        certStatus = "interim";
+        certLabel =
+          leafTier === "post-quantum" ? "PQ leaf / RSA-2048 CA" : "Classical RSA-2048";
+        certHeadline = weakLinkIntermediate
+          ? `${leaf.crypto.publicKeyLabel} leaf under RSA-2048 intermediate`
+          : "RSA-2048 leaf certificate";
+        certSummary =
+          "RSA-2048 is the most common certificate type today. NSA guidance prefers RSA-3072 or P-384, and allows 2048-bit only for legacy roots.";
+      } else {
+        // non-cnsa-ecc (P-256, Ed25519, Ed448), either on the leaf or on an intermediate
+        certKeyScore = 6;
+        certStatus = "classical";
+        certLabel = weakLinkIntermediate
+          ? `Weakest link: ${weakLinkIntermediate.crypto.publicKeyLabel} intermediate`
+          : `Classical ${leaf.crypto.publicKeyLabel}`;
+        certHeadline = weakLinkIntermediate
+          ? `${leaf.crypto.publicKeyLabel} leaf under ${weakLinkIntermediate.crypto.publicKeyLabel} intermediate`
+          : `${leaf.crypto.publicKeyLabel} leaf certificate`;
+        certSummary = weakLinkIntermediate
+          ? `Although the leaf uses ${leaf.crypto.publicKeyLabel}, its intermediate (${weakLinkIntermediate.subject}) uses ${weakLinkIntermediate.crypto.publicKeyLabel}. Authentication is only as strong as the weakest key in the chain.`
+          : "The NSA advisory asks organizations to replace elliptic curves other than P-384 and P-521 (and EdDSA), and independent analysis suggests 256-bit curves are the main concern. If your CA supports it, issue P-384 or RSA-3072 certificates, and check that its intermediate is not P-256.";
+      }
+
+      // CA/Browser Forum maximum lifetime is 200 days in 2026 (100d in March 2027, 47d in 2029).
+      // Lifetime is used as a proxy for automated rotation readiness.
+      if (leaf.lifetimeDays <= 100) {
+        certHygieneScore = 12;
+      } else if (leaf.lifetimeDays <= 200) {
+        certHygieneScore = 8;
+      } else if (leaf.lifetimeDays <= 400) {
+        certHygieneScore = 4;
+      } else {
+        certHygieneScore = 0;
+      }
+    }
+  }
+
+  const certScore = certKeyScore + certHygieneScore;
+  const certChecks: PillarEvaluation["checks"] = !certs.available
+    ? [
+        {
+          label: "Certificate probe",
+          value: "Could not complete handshake",
+          status: "fail",
+        },
+      ]
+    : leaf
+      ? [
+          {
+            label: "Leaf public key",
+            value: leaf.crypto.publicKeyLabel,
+            mono: true,
+            status:
+              leaf.crypto.isKeyPostQuantum || classifyCertKey(leaf) === "interim"
+                ? "pass"
+                : classifyCertKey(leaf) === "weak"
+                  ? "fail"
+                  : "warn",
+          },
+          ...(weakLinkIntermediate
+            ? [
+                {
+                  label: "Weakest intermediate",
+                  value: `${weakLinkIntermediate.crypto.publicKeyLabel}`,
+                  mono: true,
+                  status: "warn" as const,
+                },
+              ]
+            : []),
+          {
+            label: "Leaf signature",
+            value: leaf.crypto.signatureAlgorithm,
+            mono: true,
+            status: leaf.crypto.isSignaturePostQuantum
+              ? "pass"
+              : leaf.crypto.isSignatureWeak
+                ? "fail"
+                : "info",
+          },
+          {
+            label: "Validity (rotation proxy)",
+            value: `${leaf.lifetimeDays} days (${leaf.daysRemaining}d remaining)`,
+            status: leaf.isExpired
+              ? "fail"
+              : leaf.lifetimeDays <= 100
+                ? "pass"
+                : leaf.lifetimeDays <= 200
+                  ? "info"
+                  : "warn",
+          },
+          {
+            label: "Chain trust",
+            value: certs.authorized
+              ? `Valid (${certs.chain.length} certificates)`
+              : `Untrusted (${certs.authorizationError || "error"})`,
+            status: certs.authorized ? "pass" : "fail",
+          },
+        ]
+      : [
+          {
+            label: "Certificate",
+            value: "None presented",
+            status: "fail",
+          },
+        ];
+
+  // --- OVERALL SCORE & GRADE ---
+  const overallScore = Math.max(0, Math.min(100, trafficScore + certScore));
+
+  let grade: SiteScoreReport["grade"];
+  if (overallScore >= 97) grade = "A+";
+  else if (overallScore >= 88) grade = "A";
+  else if (overallScore >= 82) grade = "A-";
+  else if (overallScore >= 75) grade = "B+";
+  else if (overallScore >= 65) grade = "B";
+  else if (overallScore >= 50) grade = "C";
+  else if (overallScore >= 35) grade = "D";
+  else grade = "F";
+
+  let verdict: string;
+  let summary: string;
+  let noActionNeeded = false;
+
+  if (trafficStatus === "post-quantum" && certStatus === "post-quantum") {
+    verdict = "Fully post-quantum";
+    summary =
+      "Both traffic encryption and certificate authentication use standardized post-quantum cryptography.";
+    noActionNeeded = true;
+  } else if (trafficStatus === "post-quantum") {
+    verdict = "Post-quantum traffic, classical certificates";
+    summary =
+      "Browsers that support post-quantum key exchange are protected here, which is the most important step you can take on the open web today. Public WebPKI post-quantum certificates are not available yet. Browsers are targeting Merkle Tree Certificates around 2027. Until then, the steps below can strengthen your current certificate setup.";
+  } else if (trafficStatus === "interim" && group?.category === "pq-legacy-draft") {
+    verdict = "Legacy post-quantum draft";
+    summary =
+      "This site negotiates the pre-standard Kyber draft instead of standardized ML-KEM (X25519MLKEM768). Update your TLS termination stack to match current browsers.";
+  } else if (kx.tlsVersion === "TLSv1.3") {
+    verdict = "Classical TLS only (not yet post-quantum)";
+    summary =
+      "Connections use valid TLS 1.3, but still rely on classical key exchange without ML-KEM. Enabling X25519MLKEM768 at your CDN, load balancer, or TLS library is the primary action to take.";
+  } else {
+    verdict = "Legacy TLS stack";
+    summary =
+      "This site does not negotiate TLS 1.3 or post-quantum key exchange. Upgrading the TLS termination layer should be prioritized.";
+  }
+
+  // --- TAILORED RECOMMENDATIONS ---
+  const recommendations: SiteScoreReport["recommendations"] = [];
+
+  // Order matters: TLS 1.3 is a prerequisite for X25519MLKEM768
+  if (kx.tlsVersion !== "TLSv1.3") {
+    recommendations.push({
+      priority: "now",
+      title: "Upgrade to TLS 1.3",
+      detail: `Negotiated ${kx.tlsVersion}. Post-quantum hybrid key exchange (X25519MLKEM768) requires TLS 1.3.`,
+    });
+  }
+
+  if (trafficStatus !== "post-quantum") {
+    recommendations.push({
+      priority: "now",
+      title: "Enable X25519MLKEM768 hybrid key exchange",
+      detail:
+        "Turn on standardized ML-KEM hybrid TLS 1.3 key exchange (RFC 10024) at your CDN, reverse proxy, or load balancer so browsers that support it get post-quantum key exchange. OpenSSL 3.5+ and Go 1.24+ enable it by default.",
+    });
+  } else {
+    recommendations.push({
+      priority: "good",
+      title: "Traffic encryption is post-quantum ready",
+      detail: `Current browsers send ${group?.name} by default, so their connections here are post-quantum.`,
+    });
+  }
+
+  if (legacyTlsEnabled) {
+    recommendations.push({
+      priority: "now",
+      title: `Disable deprecated ${probe.minTlsVersion} (enforce TLS 1.2 minimum)`,
+      detail:
+        "TLS 1.0 and 1.1 are deprecated (RFC 8996), and NSA guidance requires TLS 1.3, or TLS 1.2 configured to CNSA 1.0. Old clients that use them get weak, non-post-quantum encryption.",
+    });
+  }
+
+  if (probe.acceptsRsaKeyExchange === "accepted") {
+    recommendations.push({
+      priority: "next",
+      title: "Disable non-forward-secret RSA key exchange on TLS 1.2",
+      detail: `This server still accepts static RSA key exchange (${probe.rsaKeyExchangeCipher || "TLS_RSA_WITH_*"}). Older TLS 1.2 clients that negotiate it lack forward secrecy, leaving recorded traffic decryptable if the server key is ever compromised.`,
+    });
+  }
+
+  if (certs.available && leaf) {
+    if (!certs.authorized) {
+      recommendations.push({
+        priority: "now",
+        title: "Fix certificate chain trust",
+        detail: `The certificate chain failed validation (${certs.authorizationError || "untrusted"}). Serve a complete, valid certificate chain from a trusted CA.`,
+      });
+    } else if (leaf.isExpired) {
+      recommendations.push({
+        priority: "now",
+        title: "Renew expired certificate",
+        detail: "The server leaf certificate is expired and will be rejected by browsers.",
+      });
+    } else if (effectiveChainTier === "weak") {
+      recommendations.push({
+        priority: "now",
+        title: "Replace weak certificate cryptography",
+        detail:
+          "A certificate in the chain uses weak parameters (such as RSA < 2048 or SHA-1). Reissue with P-384 or RSA-3072+.",
+      });
+    } else if (effectiveChainTier === "non-cnsa-ecc") {
+      recommendations.push({
+        priority: "next",
+        title: "Move leaf and intermediate certificates to P-384 or RSA-3072",
+        detail: weakLinkIntermediate
+          ? `Your leaf is ${leaf.crypto.publicKeyLabel}, but intermediate "${weakLinkIntermediate.subject}" uses ${weakLinkIntermediate.crypto.publicKeyLabel}. Choose a CA chain whose intermediate is also P-384 or RSA-3072+, and keep issuance automated for Merkle Tree Certificates (Chrome targets 2027).`
+          : "If your CA supports it, issue P-384 or RSA-3072 certificates and verify that its intermediate is not P-256. Keep issuance automated so you can switch to Merkle Tree Certificates when browsers support them (Chrome targets 2027).",
+      });
+    } else if (effectiveChainTier === "rsa-2048") {
+      recommendations.push({
+        priority: "next",
+        title: "Consider RSA-3072 or P-384 certificates",
+        detail:
+          "Keep issuance automated so you can switch to Merkle Tree Certificates when browsers support them (Chrome targets 2027).",
+      });
+    } else if (effectiveChainTier === "interim") {
+      recommendations.push({
+        priority: "good",
+        title: "Strong interim certificate posture",
+        detail:
+          "Your leaf and intermediate chain align with NSA interim PKI guidance while browsers prepare Merkle Tree Certificates (targeting 2027).",
+      });
+    }
+
+    if (certs.authorized && !leaf.isExpired && leaf.lifetimeDays > 200) {
+      recommendations.push({
+        priority: "next",
+        title: "Shorten certificate lifetime to 100 days or less",
+        detail: `Current certificate validity is ${leaf.lifetimeDays} days. The CA/Browser Forum maximum is 200 days today and drops to 100 days in March 2027. Automated short-lived certs make algorithm transitions fast.`,
+      });
+    }
+  }
+
+  return {
+    domain: probe.domain,
+    resolvedIp: probe.resolvedIp,
+    scannedAt: probe.scannedAt,
+    durationMs: probe.durationMs,
+    provider: probe.hosting.provider,
+    noActionNeeded,
+    overallScore,
+    grade,
+    verdict,
+    summary,
+    traffic: {
+      score: trafficScore,
+      maxScore: 60,
+      status: trafficStatus,
+      label: trafficLabel,
+      headline: trafficHeadline,
+      summary: trafficSummary,
+      checks: trafficChecks,
+    },
+    certificates: {
+      score: certScore,
+      maxScore: 40,
+      status: certStatus,
+      label: certLabel,
+      headline: certHeadline,
+      summary: certSummary,
+      checks: certChecks,
+    },
+    chain: certs.chain,
+    recommendations,
+    raw: {
+      tlsVersion: kx.tlsVersion,
+      minTlsVersion: probe.minTlsVersion,
+      acceptsRsaKeyExchange: probe.acceptsRsaKeyExchange,
+      rsaKeyExchangeCipher: probe.rsaKeyExchangeCipher,
+      cipherSuite: kx.cipherSuite,
+      keyExchangeGroup: group?.name ?? null,
+      keyExchangeHex: group?.hex ?? null,
+      helloRetryRequest: kx.helloRetryRequest,
+      forwardSecrecy: kx.forwardSecrecy,
+      authorized: certs.authorized,
+      authorizationError: certs.authorizationError,
+      certificatesAvailable: certs.available,
+      serverHeader: probe.hosting.serverHeader,
+      probeMethod: kx.probeMethod,
+    },
+  };
+}
