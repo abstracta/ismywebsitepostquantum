@@ -403,7 +403,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
             inputMode="url"
             enterKeyHint="go"
             aria-label="Website domain"
-            className="h-11 w-full flex-1 rounded-md border border-[#e5e5e5] bg-white px-3.5 font-mono text-[16px] text-[#171717] outline-none transition placeholder:text-[#a3a3a3] focus:border-[#171717] sm:text-[14px]"
+            className="h-11 w-full appearance-none rounded-md border border-[#e5e5e5] bg-white px-3.5 font-mono text-[16px] text-[#171717] outline-none transition placeholder:text-[#a3a3a3] focus:border-[#171717] sm:flex-1 sm:text-[14px]"
           />
           <button
             type="submit"
