@@ -150,6 +150,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
   const [report, setReport] = useState<SiteScoreReport | null>(null);
   const [copied, setCopied] = useState(false);
   const [showWatermark, setShowWatermark] = useState(false);
+  const [showMaxTooltip, setShowMaxTooltip] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const watermarkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -249,6 +250,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
     }
     setLoading(true);
     setError(null);
+    setShowMaxTooltip(false);
 
     if (updateUrl && typeof window !== "undefined") {
       const clean = trimmed
@@ -348,6 +350,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
     setError(null);
     setLoading(false);
     setCopied(false);
+    setShowMaxTooltip(false);
     if (typeof window !== "undefined") {
       window.history.replaceState({}, "", "/");
       document.title = "Is my website post-quantum?";
@@ -506,6 +509,32 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                     {report.grade}
                   </span>
                 </div>
+                {report.traffic.score === 60 && report.certificates.score === 36 && (
+                  <div className="relative mt-1 inline-block">
+                    <button
+                      type="button"
+                      onClick={() => setShowMaxTooltip((v) => !v)}
+                      onBlur={() => setShowMaxTooltip(false)}
+                      aria-describedby="max-score-tooltip"
+                      className="peer cursor-help text-[11px] text-[#737373] underline decoration-dotted decoration-[#cccccc] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#737373] focus:outline-none"
+                    >
+                      Highest possible today
+                    </button>
+                    <div
+                      id="max-score-tooltip"
+                      role="tooltip"
+                      className={`pointer-events-none absolute top-full left-0 z-20 mt-2 w-64 rounded-md border border-[#e5e5e5] bg-white px-3 py-2 text-left text-[12px] leading-[1.5] text-[#4d4d4d] shadow-sm transition-opacity duration-150 sm:left-auto sm:right-0 sm:w-72 ${
+                        showMaxTooltip
+                          ? "opacity-100"
+                          : "opacity-0 peer-hover:opacity-100 peer-focus-visible:opacity-100"
+                      }`}
+                    >
+                      The last 4 points are reserved for native post-quantum web certificates (like
+                      Merkle Tree Certificates), which browsers and CAs are targeting for 2027,
+                      making 96/100 the highest score any public site can hit today.
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-3 text-[12px] text-[#666666]">
