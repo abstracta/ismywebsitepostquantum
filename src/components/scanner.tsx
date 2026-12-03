@@ -459,13 +459,13 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
         {/* Results */}
         {report && (
           <div
-            className={`mt-14 w-full border-t border-[#eaeaea] pt-10 transition-opacity duration-150 ${
+            className={`mt-6 w-full border-t border-[#eaeaea] pt-5 transition-opacity duration-150 sm:mt-14 sm:pt-10 ${
               loading ? "opacity-50" : "opacity-100"
             }`}
           >
-          {/* Top Answer & Score */}
-          <section className="flex flex-col justify-between gap-6 sm:flex-row sm:items-start">
-            <div className="min-w-0 flex-1">
+          {/* Top Answer & Score (score sits above summary on mobile so it stays above the fold) */}
+          <section className="flex flex-col gap-3 sm:grid sm:grid-cols-[1fr_auto] sm:items-start sm:gap-x-8 sm:gap-y-0">
+            <div className="min-w-0 sm:col-start-1 sm:row-start-1">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h2 className="font-mono text-[16px] font-medium text-[#171717]">
                   {report.domain}
@@ -477,24 +477,20 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
               </div>
 
               <p
-                className={`mt-2 text-[24px] leading-[1.2] font-semibold tracking-[-0.02em] ${
+                className={`mt-1.5 text-[22px] leading-[1.2] font-semibold tracking-[-0.02em] sm:mt-2 sm:text-[24px] ${
                   report.noActionNeeded ? "text-[#0a7f53]" : "text-[#171717]"
                 }`}
               >
                 {report.verdict}
               </p>
-
-              <p className="mt-2.5 max-w-xl text-[15px] leading-[1.6] text-[#4d4d4d]">
-                <LinkedCopy text={report.summary} />
-              </p>
             </div>
 
-            <div className="flex w-full shrink-0 items-end justify-between gap-4 sm:w-auto sm:flex-col sm:items-end sm:gap-2">
+            <div className="flex w-full shrink-0 items-end justify-between gap-4 sm:col-start-2 sm:row-start-1 sm:row-span-2 sm:w-auto sm:flex-col sm:items-end sm:gap-2">
               <div className="text-left sm:text-right">
                 <div
                   aria-hidden={!showWatermark}
                   className={`mb-1 h-4 select-none pointer-events-none font-mono text-[12px] tracking-[-0.01em] text-[#666666] transition-opacity duration-150 ${
-                    showWatermark ? "opacity-100" : "opacity-0"
+                    showWatermark ? "block opacity-100" : "hidden sm:block opacity-0"
                   }`}
                 >
                   ismywebsitepostquantum.com
@@ -540,6 +536,10 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                 </a>
               </div>
             </div>
+
+            <p className="mt-1 max-w-xl text-[15px] leading-[1.6] text-[#4d4d4d] sm:col-start-1 sm:row-start-2 sm:mt-2.5">
+              <LinkedCopy text={report.summary} />
+            </p>
           </section>
 
           {/* Shared-scale Square Score Bars */}
