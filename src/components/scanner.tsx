@@ -358,7 +358,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
   };
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 pt-14 pb-10 sm:px-6 sm:pt-20 sm:pb-12">
+    <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 pt-6 pb-10 sm:px-6 sm:pt-20 sm:pb-12">
       {/* Centered Hero */}
       <header className="mx-auto w-full text-center">
         <h1 className="whitespace-nowrap text-[clamp(20px,5.3vw,44px)] leading-[1.15] font-semibold tracking-[-0.03em] text-[#171717]">
@@ -370,7 +370,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
             Is my website post-quantum?
           </a>
         </h1>
-        <p className="mx-auto mt-3.5 max-w-lg text-[14px] leading-[1.6] text-[#666666] sm:mt-4 sm:text-[15px]">
+        <p className="mx-auto mt-2 max-w-lg text-[14px] leading-[1.55] text-[#666666] sm:mt-4 sm:text-[15px] sm:leading-[1.6]">
           Check whether a domain protects visitor traffic with hybrid post-quantum TLS (
           <a
             href="https://en.wikipedia.org/wiki/Transport_Layer_Security#Post-quantum_key_exchange"
@@ -388,7 +388,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
           action="/"
           method="get"
           onSubmit={handleSubmit}
-          className="mx-auto mt-7 flex max-w-xl flex-col gap-2 sm:mt-8 sm:flex-row"
+          className="mx-auto mt-4 flex max-w-xl flex-col gap-2 sm:mt-8 sm:flex-row"
         >
           <input
             ref={inputRef}
@@ -422,7 +422,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
         </form>
 
         {/* Minimal Preset Links */}
-        <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[13px] text-[#666666] sm:mt-4 sm:gap-x-3.5">
+        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[13px] text-[#666666] sm:mt-4 sm:gap-x-3.5 sm:gap-y-1">
           {PRESET_DOMAINS.map((d) => (
             <button
               key={d}
