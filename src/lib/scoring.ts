@@ -18,6 +18,33 @@ export interface PillarEvaluation {
   }[];
 }
 
+export const CHROME_P256_CA_CUTOFF_DATE = "2027-03-15";
+const CHROME_P256_CA_CUTOFF_UTC_MS = Date.UTC(2027, 2, 15);
+const MS_PER_DAY = 86_400_000;
+
+export function getDaysUntilChromeP256Cutoff(now: Date = new Date()): number {
+  const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return Math.round((CHROME_P256_CA_CUTOFF_UTC_MS - todayUtcMs) / MS_PER_DAY);
+}
+
+export function formatChromeP256Countdown(daysUntil: number): string {
+  if (daysUntil > 1) return `in ${daysUntil} days`;
+  if (daysUntil === 1) return "tomorrow";
+  if (daysUntil === 0) return "today";
+  const daysPast = Math.abs(daysUntil);
+  return daysPast === 1 ? "1 day ago" : `${daysPast} days ago`;
+}
+
+export interface ChromeP256CaDeprecation {
+  affected: boolean;
+  cutoffDate: string;
+  daysUntilCutoff: number;
+  cutoffPassed: boolean;
+  caSubject: string;
+  caRole: "intermediate" | "root";
+  caFingerprints: string[];
+}
+
 export interface SiteScoreReport {
   domain: string;
   resolvedIp: string;
@@ -32,6 +59,7 @@ export interface SiteScoreReport {
   traffic: PillarEvaluation;
   certificates: PillarEvaluation;
   chain: CertChainItem[];
+  chromeP256CaDeprecation: ChromeP256CaDeprecation | null;
   recommendations: {
     priority: "now" | "next" | "good";
     title: string;
@@ -91,15 +119,29 @@ function classifyCertKey(cert: CertChainItem): CertTier {
   return "weak";
 }
 
+function isEcP256(cert: CertChainItem): boolean {
+  return cert.crypto.publicKeyType === "ECDSA" && cert.crypto.curve === "P-256";
+}
+
 function weakestTier(tiers: CertTier[]): CertTier {
   return tiers.reduce((worst, current) => (TIER_RANK[current] < TIER_RANK[worst] ? current : worst));
 }
 
-export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
+export function scoreProbeResult(
+  probe: FullTlsProbeResult,
+  now: Date = new Date()
+): SiteScoreReport {
   const kx = probe.keyExchange;
   const certs = probe.certificates;
   const leaf = certs.chain[0];
   const intermediates = certs.chain.filter((c) => c.role === "intermediate");
+  const terminatingRoot = certs.chain.find((c) => c.role === "root") ?? null;
+  const caCertsInPath = [...intermediates, ...(terminatingRoot ? [terminatingRoot] : [])];
+  const p256CaCerts = caCertsInPath.filter(isEcP256);
+  const p256Ca = p256CaCerts[0] ?? null;
+  const daysUntilChromeP256Cutoff = getDaysUntilChromeP256Cutoff(now);
+  const chromeP256CutoffPassed = daysUntilChromeP256Cutoff <= 0;
+  const chromeP256Countdown = formatChromeP256Countdown(daysUntilChromeP256Cutoff);
 
   // --- PILLAR 1: TRAFFIC ENCRYPTION (60 pts) ---
   let kxScore = 0;
@@ -258,6 +300,7 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
       nonRootCerts.every((c) => c.crypto.isKeyPostQuantum && c.crypto.isSignaturePostQuantum);
 
     const anyWeak = chainTier === "weak" || leaf.isExpired || !certs.authorized;
+    const hasP256Ca = p256Ca !== null;
 
     if (anyWeak) {
       certKeyScore = certs.authorized && !leaf.isExpired ? 4 : 0;
@@ -274,6 +317,19 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
         : leaf.isExpired
           ? "The server certificate is expired."
           : "Certificate chain uses weak or deprecated cryptographic parameters (such as RSA < 2048 or SHA-1).";
+    } else if (hasP256Ca) {
+      certKeyScore = 0;
+      certHygieneScore = 0;
+      certStatus = "weak";
+      certLabel = !chromeP256CutoffPassed
+        ? `Chrome distrusts P-256 CA ${chromeP256Countdown}`
+        : daysUntilChromeP256Cutoff === 0
+          ? "Chrome distrusts P-256 CA today"
+          : "Untrusted in Chrome (P-256 CA)";
+      certHeadline = `${leaf.crypto.publicKeyLabel} leaf under P-256 ${p256Ca.role} CA`;
+      certSummary = !chromeP256CutoffPassed
+        ? `This certificate chains to an ECDSA P-256 ${p256Ca.role} CA (${p256Ca.subject}). Chrome stops trusting P-256 CA keys on March 15, 2027 (${chromeP256Countdown}) and will display a full-page warning to visitors. Replace it with a certificate from a CNSA 1.0 compliant CA (P-384 or RSA-3072+).`
+        : `This certificate chains to an ECDSA P-256 ${p256Ca.role} CA (${p256Ca.subject}). Chrome stopped trusting P-256 CA keys on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}) and displays a full-page warning to visitors. Replace it immediately with a certificate from a CNSA 1.0 compliant CA (P-384 or RSA-3072+).`;
     } else if (allPQ) {
       certKeyScore = 28;
       certHygieneScore = 12;
@@ -307,8 +363,8 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
         certSummary =
           "RSA-2048 is the most common certificate type today. NSA guidance prefers RSA-3072 or P-384, and allows 2048-bit only for legacy roots.";
       } else {
-        // non-cnsa-ecc (P-256, Ed25519, Ed448), either on the leaf or on an intermediate
-        certKeyScore = 6;
+        // non-cnsa-ecc without a P-256 CA: e.g. P-256 leaf under a non-P-256 CA, or Ed25519/Ed448/secp256k1
+        certKeyScore = 2;
         certStatus = "classical";
         certLabel = weakLinkIntermediate
           ? `Weakest link: ${weakLinkIntermediate.crypto.publicKeyLabel} intermediate`
@@ -318,7 +374,9 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
           : `${leaf.crypto.publicKeyLabel} leaf certificate`;
         certSummary = weakLinkIntermediate
           ? `Although the leaf uses ${leaf.crypto.publicKeyLabel}, its intermediate (${weakLinkIntermediate.subject}) uses ${weakLinkIntermediate.crypto.publicKeyLabel}. Authentication is only as strong as the weakest key in the chain.`
-          : "The NSA advisory asks organizations to replace elliptic curves other than P-384 and P-521 (and EdDSA), and independent analysis suggests 256-bit curves are the main concern. If your CA supports it, issue P-384 or RSA-3072 certificates, and check that its intermediate is not P-256.";
+          : isEcP256(leaf)
+            ? "This server certificate uses an ECDSA P-256 leaf key under a non-P-256 CA. While Chrome's March 15, 2027 distrust deadline specifically targets P-256 CAs, Chrome and the NSA advisory strongly encourage migrating server keys off P-256 to P-384 or RSA-3072+."
+            : "The NSA advisory asks organizations to replace elliptic curves other than P-384 and P-521 (and EdDSA), and independent analysis suggests 256-bit curves are the main concern. If your CA supports it, issue P-384 or RSA-3072 certificates.";
       }
 
       // CA/Browser Forum maximum lifetime is 200 days in 2026 (100d in March 2027, 47d in 2029).
@@ -334,6 +392,19 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
       }
     }
   }
+
+  const chromeP256CaDeprecation: ChromeP256CaDeprecation | null =
+    certs.available && leaf && p256Ca
+      ? {
+          affected: true,
+          cutoffDate: CHROME_P256_CA_CUTOFF_DATE,
+          daysUntilCutoff: daysUntilChromeP256Cutoff,
+          cutoffPassed: chromeP256CutoffPassed,
+          caSubject: p256Ca.subject,
+          caRole: p256Ca.role === "root" ? "root" : "intermediate",
+          caFingerprints: p256CaCerts.map((c) => c.fingerprint256).filter(Boolean),
+        }
+      : null;
 
   const certScore = certKeyScore + certHygieneScore;
   const certChecks: PillarEvaluation["checks"] = !certs.available
@@ -357,16 +428,37 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
                   ? "fail"
                   : "warn",
           },
-          ...(weakLinkIntermediate
+          ...(chromeP256CaDeprecation
             ? [
                 {
-                  label: "Weakest intermediate",
-                  value: `${weakLinkIntermediate.crypto.publicKeyLabel}`,
+                  label:
+                    chromeP256CaDeprecation.caRole === "root"
+                      ? "P-256 root CA"
+                      : "P-256 intermediate",
+                  value: "ECDSA P-256",
                   mono: true,
-                  status: "warn" as const,
+                  status: "fail" as const,
+                },
+                {
+                  label: "Chrome CA trust",
+                  value: !chromeP256CutoffPassed
+                    ? `Ends Mar 15, 2027 (${chromeP256Countdown})`
+                    : daysUntilChromeP256Cutoff === 0
+                      ? "Ends today (Mar 15, 2027)"
+                      : `Ended Mar 15, 2027 (${chromeP256Countdown})`,
+                  status: "fail" as const,
                 },
               ]
-            : []),
+            : weakLinkIntermediate
+              ? [
+                  {
+                    label: "Weakest intermediate",
+                    value: `${weakLinkIntermediate.crypto.publicKeyLabel}`,
+                    mono: true,
+                    status: "warn" as const,
+                  },
+                ]
+              : []),
           {
             label: "Leaf signature",
             value: leaf.crypto.signatureAlgorithm,
@@ -417,6 +509,11 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
   else if (overallScore >= 35) grade = "D";
   else grade = "F";
 
+  // Once Chrome's March 15, 2027 cutoff passes, P-256 CA chains trigger full-page browser warnings.
+  if (chromeP256CaDeprecation && chromeP256CutoffPassed) {
+    grade = "F";
+  }
+
   let verdict: string;
   let summary: string;
   let noActionNeeded = false;
@@ -426,6 +523,13 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
     summary =
       "Both traffic encryption and certificate authentication use standardized post-quantum cryptography.";
     noActionNeeded = true;
+  } else if (trafficStatus === "post-quantum" && chromeP256CaDeprecation) {
+    verdict = !chromeP256CutoffPassed
+      ? "Post-quantum traffic, P-256 CA losing Chrome trust"
+      : "Post-quantum traffic, P-256 CA untrusted in Chrome";
+    summary = !chromeP256CutoffPassed
+      ? `Traffic encryption is post-quantum, but this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}). Chrome stops trusting P-256 CAs on March 15, 2027 (${chromeP256Countdown}) and will show a full-page warning to visitors. See the steps below to replace it.`
+      : `Traffic encryption is post-quantum, but this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}). Chrome stopped trusting P-256 CAs on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}) and shows a full-page warning to visitors. See the steps below to replace it.`;
   } else if (trafficStatus === "post-quantum") {
     verdict = "Post-quantum traffic, classical certificates";
     summary =
@@ -442,6 +546,12 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
     verdict = "Legacy TLS stack";
     summary =
       "This site does not negotiate TLS 1.3 or post-quantum key exchange. Upgrading the TLS termination layer should be prioritized.";
+  }
+
+  if (trafficStatus !== "post-quantum" && chromeP256CaDeprecation) {
+    summary += !chromeP256CutoffPassed
+      ? ` In addition, this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}), which Chrome stops trusting on March 15, 2027 (${chromeP256Countdown}).`
+      : ` In addition, this certificate chains to an ECDSA P-256 CA (${chromeP256CaDeprecation.caSubject}), which Chrome stopped trusting on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}).`;
   }
 
   // --- TAILORED RECOMMENDATIONS ---
@@ -468,15 +578,6 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
       priority: "good",
       title: "Traffic encryption is post-quantum ready",
       detail: `Current browsers send ${group?.name} by default, so their connections here are post-quantum.`,
-    });
-  }
-
-  if (legacyTlsEnabled) {
-    recommendations.push({
-      priority: "now",
-      title: `Disable deprecated ${probe.minTlsVersion} (enforce TLS 1.2 minimum)`,
-      detail:
-        "TLS 1.0 and 1.1 are deprecated (RFC 8996), and NSA guidance requires TLS 1.3, or TLS 1.2 configured to CNSA 1.0. Old clients that use them get weak, non-post-quantum encryption.",
     });
   }
 
@@ -508,13 +609,24 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
         detail:
           "A certificate in the chain uses weak parameters (such as RSA < 2048 or SHA-1). Reissue with P-384 or RSA-3072+.",
       });
+    } else if (chromeP256CaDeprecation) {
+      const leafAlsoP256 = isEcP256(leaf);
+      recommendations.push({
+        priority: "now",
+        title: !chromeP256CutoffPassed
+          ? `Replace P-256 CA certificate before March 15, 2027 (${chromeP256Countdown})`
+          : "Replace distrusted P-256 CA certificate immediately",
+        detail: !chromeP256CutoffPassed
+          ? `Your certificate chains to ECDSA P-256 ${chromeP256CaDeprecation.caRole} CA "${chromeP256CaDeprecation.caSubject}". Chrome stops trusting P-256 CA keys on March 15, 2027 (${chromeP256Countdown}) and will display a full-page interstitial to visitors. Work with your CA or hosting provider to reissue under a CNSA 1.0 compliant CA (P-384 or RSA-3072+)${leafAlsoP256 ? ", and migrate your server leaf key off P-256 as well" : ""}.`
+          : `Your certificate chains to ECDSA P-256 ${chromeP256CaDeprecation.caRole} CA "${chromeP256CaDeprecation.caSubject}". Chrome stopped trusting P-256 CA keys on March 15, 2027 (${daysUntilChromeP256Cutoff === 0 ? "today" : chromeP256Countdown}) and displays a full-page interstitial to visitors. Reissue immediately under a CNSA 1.0 compliant CA (P-384 or RSA-3072+)${leafAlsoP256 ? ", and migrate your server leaf key off P-256 as well" : ""}.`,
+      });
     } else if (effectiveChainTier === "non-cnsa-ecc") {
       recommendations.push({
         priority: "next",
-        title: "Move leaf and intermediate certificates to P-384 or RSA-3072",
+        title: "Move server certificate key off P-256 to P-384 or RSA-3072",
         detail: weakLinkIntermediate
           ? `Your leaf is ${leaf.crypto.publicKeyLabel}, but intermediate "${weakLinkIntermediate.subject}" uses ${weakLinkIntermediate.crypto.publicKeyLabel}. Choose a CA chain whose intermediate is also P-384 or RSA-3072+, and keep issuance automated for Merkle Tree Certificates (Chrome targets 2027).`
-          : "If your CA supports it, issue P-384 or RSA-3072 certificates and verify that its intermediate is not P-256. Keep issuance automated so you can switch to Merkle Tree Certificates when browsers support them (Chrome targets 2027).",
+          : "While Chrome's March 15, 2027 distrust deadline specifically targets P-256 CAs, Chrome and the NSA advisory strongly encourage migrating server leaf keys off P-256 to P-384 or RSA-3072+. Keep issuance automated for Merkle Tree Certificates (Chrome targets 2027).",
       });
     } else if (effectiveChainTier === "rsa-2048") {
       recommendations.push({
@@ -540,6 +652,18 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
       });
     }
   }
+
+  if (legacyTlsEnabled) {
+    recommendations.push({
+      priority: "now",
+      title: `Disable deprecated ${probe.minTlsVersion} (enforce TLS 1.2 minimum)`,
+      detail:
+        "TLS 1.0 and 1.1 are deprecated (RFC 8996), and NSA guidance requires TLS 1.3, or TLS 1.2 configured to CNSA 1.0. Old clients that use them get weak, non-post-quantum encryption.",
+    });
+  }
+
+  const priorityOrder = { now: 0, next: 1, good: 2 } as const;
+  recommendations.sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]);
 
   return {
     domain: probe.domain,
@@ -571,6 +695,7 @@ export function scoreProbeResult(probe: FullTlsProbeResult): SiteScoreReport {
       checks: certChecks,
     },
     chain: certs.chain,
+    chromeP256CaDeprecation,
     recommendations,
     raw: {
       tlsVersion: kx.tlsVersion,

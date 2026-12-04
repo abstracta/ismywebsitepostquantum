@@ -1,5 +1,9 @@
 import { ImageResponse } from "next/og";
-import type { PillarStatus, SiteScoreReport } from "@/lib/scoring";
+import {
+  formatChromeP256Countdown,
+  type PillarStatus,
+  type SiteScoreReport,
+} from "@/lib/scoring";
 
 export const OG_SIZE = { width: 1200, height: 630 };
 
@@ -97,7 +101,8 @@ async function renderCard(
   const certBarColor = barHex(data.certStatus);
   const trafficPct = Math.max(0, Math.min(100, Math.round((data.trafficScore / 60) * 100)));
   const certPct = Math.max(0, Math.min(100, Math.round((data.certScore / 40) * 100)));
-  const verdictSize = data.verdict.length > 34 ? "38px" : "46px";
+  const verdictSize =
+    data.verdict.length > 44 ? "34px" : data.verdict.length > 34 ? "38px" : "46px";
 
   return new ImageResponse(
     (
@@ -457,6 +462,19 @@ function articleFor(label: string): string {
 function buildReportSubtitle(report: SiteScoreReport): string {
   const group = report.raw.keyExchangeGroup || report.traffic.label;
   const leaf = report.chain[0];
+  const p256Dep = report.chromeP256CaDeprecation;
+
+  if (p256Dep?.affected) {
+    const countdown = formatChromeP256Countdown(p256Dep.daysUntilCutoff);
+    const trustClause = !p256Dep.cutoffPassed
+      ? `chains to a P-256 CA Chrome stops trusting Mar 15, 2027 (${countdown}).`
+      : `chains to a P-256 CA Chrome stopped trusting Mar 15, 2027.`;
+    if (report.traffic.status === "post-quantum") {
+      return `${group} active on ${report.raw.tlsVersion}, but ${trustClause}`;
+    }
+    return `Classical ${group} on ${report.raw.tlsVersion} without ML-KEM, and ${trustClause}`;
+  }
+
   const certDesc = leaf
     ? `${articleFor(leaf.crypto.publicKeyLabel)} ${leaf.crypto.publicKeyLabel} certificate (${leaf.lifetimeDays}d)`
     : `${articleFor(report.certificates.label)} ${report.certificates.label.toLowerCase()} certificate`;
@@ -482,7 +500,17 @@ export async function renderReportOgImage(
       : `Min ${report.raw.minTlsVersion}`;
 
   const certDetails: string[] = [];
-  if (leaf) {
+  if (report.chromeP256CaDeprecation?.affected) {
+    const days = report.chromeP256CaDeprecation.daysUntilCutoff;
+    certDetails.push("ECDSA P-256 CA");
+    certDetails.push(
+      days > 0
+        ? `Chrome distrust in ${days}d`
+        : days === 0
+          ? "Chrome distrust today"
+          : "Untrusted in Chrome"
+    );
+  } else if (leaf) {
     certDetails.push(leaf.crypto.publicKeyLabel);
     certDetails.push(report.raw.authorized ? `${leaf.lifetimeDays}d lifetime` : "Untrusted chain");
   } else {

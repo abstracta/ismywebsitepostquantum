@@ -30,7 +30,39 @@ const AUTHORITY_LINKS: { phrase: string; url: string }[] = [
     url: "https://en.wikipedia.org/wiki/Transport_Layer_Security#Post-quantum_key_exchange",
   },
   {
+    phrase: "Chrome stops trusting P-256 CA keys",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "Chrome stopped trusting P-256 CA keys",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "Chrome stops trusting P-256 CAs",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "Chrome stopped trusting P-256 CAs",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "Chrome stops trusting",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "Chrome stopped trusting",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "Chrome's March 15, 2027 distrust deadline",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
     phrase: "The NSA advisory",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "the NSA advisory",
     url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
   },
   {
@@ -145,7 +177,7 @@ function dotColor(status: "pass" | "info" | "warn" | "fail") {
 }
 
 export function Scanner({ initialDomain }: { initialDomain?: string }) {
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(initialDomain));
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<SiteScoreReport | null>(null);
   const [copied, setCopied] = useState(false);
@@ -315,6 +347,8 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
     const currentValue = el?.value.trim() ?? "";
     if (autoDomain && (!currentValue || currentValue === autoDomain.trim())) {
       void runCheck(autoDomain, Boolean(queryDomain));
+    } else if (initialDomain) {
+      setLoading(false);
     }
   }, [initialDomain, runCheck]);
 
@@ -457,6 +491,52 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
               Running live TLS 1.3 handshake and inspecting certificate chain
             </p>
           </div>
+        )}
+
+        {/* Minimal Homepage Changelog */}
+        {!report && !loading && !error && (
+          <section
+            aria-label="Changelog"
+            className="mx-auto mt-6 w-full max-w-xl border-t border-[#f0f0f0] pt-5 sm:mt-12 sm:pt-6"
+          >
+            <h2 className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]">
+              Changelog
+            </h2>
+            <ul className="mt-2.5 space-y-2 text-[12px] leading-[1.5] text-[#666666] sm:mt-3 sm:space-y-2.5 sm:text-[13px] sm:leading-[1.55]">
+              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
+                <time
+                  dateTime="2026-12-04"
+                  className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
+                >
+                  2026-12-04
+                </time>
+                <span>
+                  Demoted ECDSA P-256 CAs to 0/40 certificate points ahead of{" "}
+                  <a
+                    href="https://blog.google/security/keeping-https-connections-safe-in-chrome/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+                  >
+                    Chrome&apos;s March 15, 2027 distrust
+                  </a>{" "}
+                  and tightened P-256 leaf scoring.
+                </span>
+              </li>
+              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
+                <time
+                  dateTime="2026-12-03"
+                  className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
+                >
+                  2026-12-03
+                </time>
+                <span>
+                  Launched live TLS 1.3 ML-KEM handshake probe and X.509 certificate chain
+                  inspector.
+                </span>
+              </li>
+            </ul>
+          </section>
         )}
 
         {/* Results */}
@@ -716,25 +796,42 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#f2f2f2]">
-                    {report.chain.map((cert, i) => (
-                      <tr key={cert.fingerprint256 || i} className="align-baseline">
-                        <td className="py-2.5 pr-4 capitalize text-[#666666]">{cert.role}</td>
-                        <td className="py-2.5 pr-4 text-[#171717]">
-                          <div className="max-w-[240px] truncate" title={cert.subject}>
-                            {cert.subject}
-                          </div>
-                        </td>
-                        <td className="py-2.5 pr-4 font-mono text-[12px] whitespace-nowrap text-[#171717]">
-                          {cert.crypto.publicKeyLabel}
-                        </td>
-                        <td className="py-2.5 pr-4 font-mono text-[12px] whitespace-nowrap text-[#666666]">
-                          {cert.crypto.signatureAlgorithm}
-                        </td>
-                        <td className="py-2.5 text-right tabular-nums whitespace-nowrap text-[#666666]">
-                          {cert.lifetimeDays.toLocaleString()}d
-                        </td>
-                      </tr>
-                    ))}
+                    {report.chain.map((cert, i) => {
+                      const isDeprecatedP256Ca = Boolean(
+                        cert.fingerprint256 &&
+                          report.chromeP256CaDeprecation?.caFingerprints.includes(
+                            cert.fingerprint256
+                          )
+                      );
+                      return (
+                        <tr key={cert.fingerprint256 || i} className="align-baseline">
+                          <td className="py-2.5 pr-4 capitalize text-[#666666]">{cert.role}</td>
+                          <td className="py-2.5 pr-4 text-[#171717]">
+                            <div className="max-w-[240px] truncate" title={cert.subject}>
+                              {cert.subject}
+                            </div>
+                          </td>
+                          <td
+                            className={`py-2.5 pr-4 font-mono text-[12px] whitespace-nowrap ${
+                              isDeprecatedP256Ca ? "text-[#cb2431]" : "text-[#171717]"
+                            }`}
+                          >
+                            <div>{cert.crypto.publicKeyLabel}</div>
+                            {isDeprecatedP256Ca && (
+                              <div className="mt-0.5 font-sans text-[11px] text-[#cb2431]">
+                                Chrome cutoff Mar 15, 2027
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 pr-4 font-mono text-[12px] whitespace-nowrap text-[#666666]">
+                            {cert.crypto.signatureAlgorithm}
+                          </td>
+                          <td className="py-2.5 text-right tabular-nums whitespace-nowrap text-[#666666]">
+                            {cert.lifetimeDays.toLocaleString()}d
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -763,7 +860,11 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                   <li key={rec.title} className="py-3 first:pt-0">
                     <p
                       className={`text-[14px] font-medium ${
-                        rec.priority === "good" ? "text-[#0a7f53]" : "text-[#171717]"
+                        rec.priority === "good"
+                          ? "text-[#0a7f53]"
+                          : rec.priority === "now"
+                            ? "text-[#cb2431]"
+                            : "text-[#171717]"
                       }`}
                     >
                       {rec.title}
@@ -781,7 +882,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
       </div>
 
       {/* Minimal Footer */}
-      <footer className="mt-16 border-t border-[#eaeaea] pt-8 text-center">
+      <footer className="mt-8 border-t border-[#eaeaea] pt-6 text-center sm:mt-16 sm:pt-8">
         <p className="mx-auto max-w-xl text-[13px] leading-[1.6] text-[#666666]">
           Scores combine traffic encryption (60 pts) and X.509 certificate chain readiness (40 pts)
           based on observable network checks (

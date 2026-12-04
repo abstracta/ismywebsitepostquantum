@@ -24,13 +24,14 @@ Total Score = Traffic Encryption (0–60) + Certificates (0–40)
 - Also probes whether static non-forward-secret RSA key exchange (TLS_RSA_WITH_*) is accepted on TLS 1.2.
 
 ### Certificates (40 points)
-- Algorithm strength (weakest non-root certificate across leaf and intermediates, 28 pts):
+- Algorithm strength & Chrome CA trust (28 pts):
   - Full post-quantum chain (ML-DSA / SLH-DSA): 28
   - Strong classical interim (P-384, P-521, RSA-3072+): 24
   - Classical RSA-2048: 18
-  - Non-CNSA ECC / EdDSA (ECDSA P-256, Ed25519, Ed448): 6
-  - Weak (RSA < 2048, SHA-1/MD5), expired, or untrusted chain: 0–4 (0 if expired/untrusted)
-- Certificate lifetime (proxy for automated rotation readiness, 12 pts, valid chains only):
+  - Non-CNSA ECC / EdDSA leaf under non-P-256 CA (ECDSA P-256 leaf, Ed25519, Ed448): 2
+  - Chains to an ECDSA P-256 CA (intermediate or terminating root): 0 (forfeits lifetime bonus for 0/40 total ahead of Chrome's March 15, 2027 P-256 CA distrust; caps grade at F on/after March 15, 2027)
+  - Weak (RSA < 2048, SHA-1/MD5), expired, or untrusted chain: 0–4 (0 if expired/untrusted, no lifetime bonus)
+- Certificate lifetime (proxy for automated rotation readiness, 12 pts, valid non-P-256-CA chains only):
   - <= 100 days (March 2027 CA/B Forum limit): 12
   - 101–200 days (current 2026 CA/B Forum limit): 8
   - 201–400 days: 4
@@ -39,7 +40,7 @@ Total Score = Traffic Encryption (0–60) + Certificates (0–40)
 ### Grades
 - A+ (97–100): Reserved for full ML-KEM + post-quantum certificate chains. Not yet reachable on the public WebPKI; browsers target Merkle Tree Certificates starting around Q3 2027.
 - A (88–96): Highest grade achievable on the public web today (ML-KEM + TLSv1.2+ min + P-384/RSA-3072+ or short-lived RSA-2048).
-- A- (82–87), B+ (75–81), B (65–74), C (50–64), D (35–49), F (0–34).
+- A- (82–87), B+ (75–81), B (65–74), C (50–64), D (35–49), F (0–34, or any P-256 CA chain on/after March 15, 2027).
 
 ## API & caching
 - Interactive browser checks submit to `POST /api/check` (protected by Vercel BotID) and cache complete results in Vercel Runtime Cache for 5 minutes per domain.

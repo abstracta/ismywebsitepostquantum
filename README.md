@@ -53,28 +53,29 @@ In parallel, separate raw `ClientHello` probes test:
 
 Evaluated by inspecting the full presented X.509 DER certificate chain (leaf, intermediates, and root) and parsing exact `SubjectPublicKeyInfo` and `signatureAlgorithm` OIDs.
 
-#### Algorithm Strength: Weakest Non-Root Link (28 points)
+#### Algorithm Strength & Chrome CA Trust (28 points)
 
-Authentication is only as strong as the weakest key in the chain, so the algorithm score is determined by the **weakest non-root certificate** across the leaf and all presented intermediates (for example, a `P-384` leaf signed by a `P-256` intermediate is scored as `P-256`).
+Authentication is only as strong as the weakest key in the chain. In addition, Chrome announced on December 3, 2026 that it will **stop trusting Certification Authority (CA) keys using ECDSA P-256 (`secp256r1`) starting March 15, 2027**, displaying a full-page interstitial to visitors. Any site chaining to an ECDSA P-256 intermediate or terminating root CA receives **0 / 40** on Certificates (no lifetime bonus), and is capped at **F** on and after March 15, 2027.
 
-| Weakest Non-Root Certificate in Chain | Points | Rationale |
+| Certificate Chain Posture | Points | Rationale |
 | --- | ---: | --- |
 | Full post-quantum chain (`ML-DSA` / `SLH-DSA`) | 28 | Standardized NIST post-quantum signatures across leaf and intermediates |
 | Strong classical interim (`P-384`, `P-521`, `RSA-3072+`) | 24 | Aligns with NSA interim PKI guidance while public browsers prepare Merkle Tree Certificates |
 | Classical `RSA-2048` | 18 | Most common classical certificate today (NSA guidance prefers `RSA-3072`/`P-384` and allows `RSA-2048` only for legacy roots, serving as a practical stopgap on the public web) |
-| Non-CNSA ECC / EdDSA (`ECDSA P-256`, `Ed25519`, `Ed448`) | 6 | Excluded from the NSA's approved interim list, with independent analysis suggesting 256-bit curves are the main concern |
-| Weak (`RSA < 2048`, `SHA-1`/`MD5` on leaf or intermediate), expired, or untrusted chain | 0–4 | Fails baseline trust or uses deprecated cryptography (`0` if expired/untrusted) |
+| Non-CNSA ECC / EdDSA leaf under non-P-256 CA (`ECDSA P-256` leaf, `Ed25519`, `Ed448`) | 2 | Excluded from the NSA's approved interim list; Chrome also strongly encourages migrating server leaf keys off P-256 |
+| Chains to an `ECDSA P-256` CA (intermediate or terminating root) | 0 | Chrome stops trusting P-256 CA keys on March 15, 2027 (full-page warning); also forfeits the 12-point lifetime bonus (`0 / 40` total), and caps overall grade at `F` on/after March 15, 2027 |
+| Weak (`RSA < 2048`, `SHA-1`/`MD5` on leaf or intermediate), expired, or untrusted chain | 0–4 | Fails baseline trust or uses deprecated cryptography (`0` if expired/untrusted, no lifetime bonus) |
 
 #### Certificate Lifetime: Rotation Agility Proxy (12 points)
 
-Certificate lifetime is largely set by the CA and serves as a proxy for automated issuance and rotation readiness. The CA/Browser Forum maximum lifetime is **200 days** in 2026 (dropping to **100 days** in March 2027 and **47 days** in 2029). Awarded only when the chain is valid and non-weak:
+Certificate lifetime is largely set by the CA and serves as a proxy for automated issuance and rotation readiness. The CA/Browser Forum maximum lifetime is **200 days** in 2026 (dropping to **100 days** in March 2027 and **47 days** in 2029). Awarded only when the chain is valid, non-weak, and does not chain to a P-256 CA:
 
 | Leaf Certificate Lifetime | Points |
 | --- | ---: |
 | `≤ 100` days (ready for the March 2027 CA/B Forum limit) | 12 |
 | `101–200` days (within the current 200-day CA/B Forum limit) | 8 |
 | `201–400` days | 4 |
-| `> 400` days or invalid/expired chain | 0 |
+| `> 400` days, P-256 CA chain, or invalid/expired chain | 0 |
 
 ---
 
@@ -85,11 +86,11 @@ Certificate lifetime is largely set by the CA and serves as a proxy for automate
 | **A+** | `97–100` | Full `ML-KEM` traffic + post-quantum certificate chain (not yet reachable on the public WebPKI) |
 | **A** | `88–96` | `ML-KEM` traffic active (`TLSv1.2+` min) + strong interim (`P-384`/`RSA-3072+`) or short-lived `RSA-2048` chain |
 | **A-** | `82–87` | `ML-KEM` traffic active + longer-lived `RSA-2048` chain |
-| **B+** | `75–81` | `ML-KEM` traffic active + `P-256` leaf/intermediate, or `RSA-2048` with `TLSv1.0`/`1.1` still enabled |
-| **B** | `65–74` | Partial post-quantum adoption (e.g. legacy Kyber draft, or `ML-KEM` + `P-256` with `TLSv1.0`/`1.1` enabled) |
-| **C** | `50–64` | Classical TLS only with stronger interim curves or `RSA-2048` |
+| **B+** | `75–81` | `ML-KEM` traffic active + `RSA-2048` with `TLSv1.0`/`1.1` still enabled |
+| **B** | `65–74` | Partial post-quantum adoption (e.g. legacy Kyber draft, or `ML-KEM` + `P-256` leaf under a non-P-256 CA) |
+| **C** | `50–64` | `ML-KEM` traffic + `P-256` CA losing Chrome trust on March 15, 2027, or classical TLS with stronger interim curves |
 | **D** | `35–49` | Classical TLS only (e.g. `X25519` + `RSA-2048` cert) |
-| **F** | `0–34` | Pure 256-bit ECC end-to-end (`X25519`/`P-256` key exchange + `P-256` chain) or broken/legacy TLS |
+| **F** | `0–34` | Pure 256-bit ECC end-to-end (`X25519`/`P-256` key exchange + `P-256` chain), broken/legacy TLS, or any `P-256` CA chain on/after March 15, 2027 |
 
 ### Reference Benchmarks
 
@@ -99,11 +100,18 @@ Certificate lifetime is largely set by the CA and serves as a proxy for automate
 | `X25519MLKEM768` + `P-384` / `RSA-3072` chain (90d) | 60 / 60 | 36 / 40 | 96 | **A** |
 | `X25519MLKEM768` + `RSA-2048` chain (90d) | 60 / 60 | 30 / 40 | 90 | **A** |
 | `X25519MLKEM768` (`TLSv1.0` min) + `RSA-2048` (90d) | 50 / 60 | 30 / 40 | 80 | **B+** |
-| `X25519MLKEM768` + `ECDSA P-256` chain (90d) | 60 / 60 | 18 / 40 | 78 | **B+** |
-| `X25519MLKEM768` (`TLSv1.0` min) + `ECDSA P-256` (90d) | 50 / 60 | 18 / 40 | 68 | **B** |
+| `X25519MLKEM768` + `ECDSA P-256` leaf under non-P-256 CA (90d) | 60 / 60 | 14 / 40 | 74 | **B** |
+| `X25519MLKEM768` + `ECDSA P-256` CA in chain (before Mar 15, 2027) | 60 / 60 | 0 / 40 | 60 | **C** |
+| `X25519MLKEM768` + `ECDSA P-256` CA in chain (on/after Mar 15, 2027) | 60 / 60 | 0 / 40 | 60 (capped) | **F** |
 | `X25519` + `RSA-2048` (200d) | 15 / 60 | 26 / 40 | 41 | **D** |
-| `X25519` + `ECDSA P-256` (90d) | 15 / 60 | 18 / 40 | 33 | **F** |
-| `X25519` + `ECDSA P-256` (365d) | 15 / 60 | 10 / 40 | 25 | **F** |
+| `X25519` + `ECDSA P-256` CA in chain | 15 / 60 | 0 / 40 | 15 | **F** |
+
+---
+
+## Changelog
+
+- **2026-12-04:** Penalized ECDSA P-256 CAs (intermediate or terminating root) to `0 / 40` certificate points with a live countdown to [Chrome's March 15, 2027 P-256 CA distrust deadline](https://blog.google/security/keeping-https-connections-safe-in-chrome/) (and `F` grade cap on/after March 15, 2027), and tightened P-256 leaf key scoring (`2` pts, down from `6`).
+- **2026-12-03:** Launched live TLS 1.3 `X25519MLKEM768` handshake probe and X.509 certificate chain inspector.
 
 ---
 
