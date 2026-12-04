@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@noble/post-quantum": "^0.5.4",
+    "@vercel/analytics": "^2.0.1",
     "@vercel/functions": "^3.12.1",
     "botid": "^1.5.14",
     "lucide-react": "^0.511.0",
