@@ -34,9 +34,9 @@ The layout is plain CSS (`@media print` in [`src/app/globals.css`](./src/app/glo
 
 ## Languages
 
-The interface and the report are available in English and Spanish. The language is resolved in the browser: `?lang=es` (or `?lang=en`) wins, then the visitor's saved choice, then the browser language. Share a Spanish report with `/<domain>?lang=es`.
+The interface and the report are available in English, Spanish and Portuguese. The language is resolved in the browser: `?lang=es`, `?lang=pt` or `?lang=en` wins, then the visitor's saved choice, then the first supported language in the browser's ordered preference list (`navigator.languages`), and English otherwise. Share a translated report with `/<domain>?lang=es` or `/<domain>?lang=pt`.
 
-The scoring engine emits English text and is kept identical to the upstream project. Spanish is applied afterwards by [`src/lib/i18n/report-es.ts`](./src/lib/i18n/report-es.ts), which matches each emitted string against a template table; a string without a template is shown in English. When upstream changes or adds report text, add the matching template there. Interface strings live in [`src/lib/i18n/ui.ts`](./src/lib/i18n/ui.ts). Social preview cards and page titles remain in English.
+The scoring engine emits English text and is kept identical to the upstream project. Translation is applied afterwards by [`src/lib/i18n/report.ts`](./src/lib/i18n/report.ts), which matches each emitted string against the template table of the active language ([`report-es.ts`](./src/lib/i18n/report-es.ts), [`report-pt.ts`](./src/lib/i18n/report-pt.ts)); a string without a template is shown in English. When upstream changes or adds report text, add the matching template to each table. Interface strings live in [`src/lib/i18n/ui.ts`](./src/lib/i18n/ui.ts) and provider steps in [`src/lib/remediation.ts`](./src/lib/remediation.ts). To add a language, extend `Locale` in `ui.ts`, add its template table and register it in `report.ts`. Social preview cards and page titles remain in English, and the Portuguese interface links to the English guide.
 
 On Vercel, results are cached for 5 minutes with Runtime Cache and fresh scans are protected with BotID. Outside Vercel both degrade gracefully (no cache, no bot verification), so add rate limiting before exposing it publicly on other hosting.
 

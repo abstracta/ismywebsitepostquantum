@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import type { SiteScoreReport } from "@/lib/scoring";
 import type { DiscoveryResult } from "@/lib/discover";
-import { translateTextEs } from "@/lib/i18n/report-es";
+import { translateText } from "@/lib/i18n/report";
 import { DEFAULT_LOCALE, type Locale, type UiStrings } from "@/lib/i18n/ui";
 
 const CHECK_CONCURRENCY = 3;
@@ -56,7 +56,7 @@ export function OrgInventory({
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const tr = (text: string) => (locale === "es" ? translateTextEs(text) : text);
+  const tr = (text: string) => translateText(text, locale);
 
   const run = async () => {
     abortRef.current?.abort();

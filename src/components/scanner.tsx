@@ -14,8 +14,16 @@ import {
   SITE_NAME,
   UPSTREAM_REPO_URL,
 } from "@/lib/brand";
-import { translateReportEs, translateTextEs } from "@/lib/i18n/report-es";
-import { DEFAULT_LOCALE, LOCALES, LOCALE_STORAGE_KEY, UI, isLocale, type Locale } from "@/lib/i18n/ui";
+import { translateReport, translateText } from "@/lib/i18n/report";
+import {
+  DEFAULT_LOCALE,
+  LOCALES,
+  LOCALE_STORAGE_KEY,
+  UI,
+  detectBrowserLocale,
+  isLocale,
+  type Locale,
+} from "@/lib/i18n/ui";
 
 const PRESET_DOMAINS = [
   "google.com",
@@ -27,6 +35,62 @@ const PRESET_DOMAINS = [
 ];
 
 const AUTHORITY_LINKS: { phrase: string; url: string }[] = [
+  {
+    phrase: "O Chrome deixa de confiar nas chaves de CA P-256",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "O Chrome deixou de confiar nas chaves de CA P-256",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "O Chrome deixa de confiar nas CAs P-256",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "O Chrome deixou de confiar nas CAs P-256",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "o Chrome deixa de confiar",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "o Chrome deixou de confiar",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "prazo do Chrome de 15 de março de 2027",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "orientação interina de PKI da NSA",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "orientação interina da NSA",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "orientação da NSA",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "aviso da NSA",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "análise independente",
+    url: "https://words.filippo.io/nsa-advisory/",
+  },
+  {
+    phrase: "padrão final do NIST",
+    url: "https://csrc.nist.gov/pubs/fips/203/final",
+  },
+  {
+    phrase: "passos abaixo",
+    url: "#next-steps",
+  },
   {
     phrase: "Chrome deja de confiar en las claves de CA P-256",
     url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
@@ -249,7 +313,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
   const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
   const t = UI[locale];
   const report = useMemo(
-    () => (rawReport && locale === "es" ? translateReportEs(rawReport) : rawReport),
+    () => (rawReport ? translateReport(rawReport, locale) : rawReport),
     [rawReport, locale]
   );
   const [copied, setCopied] = useState(false);
@@ -259,7 +323,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
     () => (rawReport ? getProviderFixes(rawReport, locale) : []),
     [rawReport, locale]
   );
-  const error = rawError && locale === "es" ? translateTextEs(rawError) : rawError;
+  const error = rawError ? translateText(rawError, locale) : rawError;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const watermarkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -346,7 +410,8 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
     };
   }, [flashWatermark]);
 
-  // Resolve the locale on the client: ?lang= wins, then the saved choice, then the browser language.
+  // Resolve the locale on the client: ?lang= wins, then the saved choice, then the first
+  // supported language in the browser's ordered preference list.
   useEffect(() => {
     let next: Locale = DEFAULT_LOCALE;
     try {
@@ -354,7 +419,10 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
       const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
       if (isLocale(fromQuery)) next = fromQuery;
       else if (isLocale(saved)) next = saved;
-      else if (navigator.language?.toLowerCase().startsWith("es")) next = "es";
+      else {
+        const preferred = navigator.languages?.length ? navigator.languages : [navigator.language];
+        next = detectBrowserLocale(preferred.filter(Boolean)) ?? DEFAULT_LOCALE;
+      }
     } catch {
       // ignore storage or URL access errors
     }
