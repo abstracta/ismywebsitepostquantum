@@ -20,6 +20,12 @@ Below a report, "Check all hosts" finds the organization's public hostnames and 
 - **Checks**: the browser then calls `POST /api/check` for each host, three at a time, so every host goes through the same cache, bot protection, and SSRF validation as a single check.
 - Discovery results are cached for one hour on Vercel. If both sources are unavailable, only the main domain and its `www` host are checked.
 
+## Provider-specific fixes
+
+Under "Recommended next steps", the report adds a "How to fix it on <provider>" block with the concrete setting to change for the detected provider (Cloudflare, CloudFront, AWS load balancers, Akamai, Fastly, Google Cloud, Azure, Vercel, and others), covering post-quantum key exchange, minimum TLS version, and the certificate. When no provider is detected, it shows configuration lines for self-managed servers (nginx, Apache httpd, HAProxy).
+
+The steps live in [`src/lib/remediation.ts`](./src/lib/remediation.ts), in English and Spanish, each with a link to the provider documentation it was checked against (December 2026). A topic the provider does not document falls back to a generic message instead of a guess. When updating a step, re-read the linked page.
+
 ## Languages
 
 The interface and the report are available in English and Spanish. The language is resolved in the browser: `?lang=es` (or `?lang=en`) wins, then the visitor's saved choice, then the browser language. Share a Spanish report with `/<domain>?lang=es`.

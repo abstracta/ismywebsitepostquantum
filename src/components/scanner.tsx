@@ -5,6 +5,7 @@ import { Check, Copy, Loader2 } from "lucide-react";
 import type { PillarStatus, SiteScoreReport } from "@/lib/scoring";
 import { ProviderMark } from "@/components/provider-logo";
 import { OrgInventory } from "@/components/org-inventory";
+import { getProviderFixes } from "@/lib/remediation";
 import {
   BRAND_CONTACT_URL,
   BRAND_URL,
@@ -254,6 +255,10 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
   const [copied, setCopied] = useState(false);
   const [showWatermark, setShowWatermark] = useState(false);
   const [showMaxTooltip, setShowMaxTooltip] = useState(false);
+  const fixes = useMemo(
+    () => (rawReport ? getProviderFixes(rawReport, locale) : []),
+    [rawReport, locale]
+  );
   const error = rawError && locale === "es" ? translateTextEs(rawError) : rawError;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -969,6 +974,53 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                   </li>
                 ))}
               </ul>
+
+              {fixes.length > 0 && (
+                <div className="mt-6 rounded-xl bg-[#F5F0FF] px-5 py-5 sm:px-6">
+                  <h4 className="text-[14px] font-semibold text-[#3C1464]">
+                    {report.provider
+                      ? t.fixTitleProvider.replace("{provider}", report.provider.name)
+                      : t.fixTitleSelfManaged}
+                  </h4>
+                  <ul className="mt-3 space-y-4">
+                    {fixes.map((fix) => (
+                      <li key={fix.topic}>
+                        <p className="text-[13px] font-medium text-[#171717]">
+                          {fix.topic === "pq"
+                            ? t.fixTopicPq
+                            : fix.topic === "minTls"
+                              ? t.fixTopicMinTls
+                              : t.fixTopicCert}
+                        </p>
+                        <p className="mt-1 text-[13px] leading-[1.6] text-[#4D4D4D]">
+                          {fix.text}
+                          {fix.url && (
+                            <>
+                              {" "}
+                              <a
+                                href={fix.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-medium whitespace-nowrap text-[#754BDE] underline underline-offset-2 transition hover:text-[#3C1464]"
+                              >
+                                {t.fixDocs}
+                              </a>
+                            </>
+                          )}
+                        </p>
+                        {fix.code && (
+                          <pre className="mt-2 overflow-x-auto rounded-md bg-white px-3 py-2 font-mono text-[12px] leading-[1.6] text-[#171717]">
+                            {fix.code}
+                          </pre>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-4 text-[12px] leading-[1.5] text-[#595959]">
+                    {t.fixDisclaimer}
+                  </p>
+                </div>
+              )}
             </section>
           )}
 
