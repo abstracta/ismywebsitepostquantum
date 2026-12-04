@@ -10,5 +10,9 @@ initBotId({
       path: "/api/discover",
       method: "POST",
     },
+    {
+      path: "/api/compat",
+      method: "POST",
+    },
   ],
 });

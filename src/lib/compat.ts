@@ -299,26 +299,30 @@ export async function analyzeCompatibility(rawDomain: string): Promise<CompatRep
         ? "rejected"
         : "inconclusive";
 
-  // Timing: alternate both handshakes on fresh connections so drift affects them equally.
-  const pqTimes: number[] = modern.kind === "hello" ? [modern.helloMs] : [];
-  const classicalTimes: number[] = tls13Classical.kind === "hello" ? [tls13Classical.helloMs] : [];
-  const connectTimes: number[] = [modern, tls13Classical]
-    .filter((ex): ex is Extract<Exchange, { kind: "hello" }> => ex.kind === "hello")
+  // Timing: only a ServerHello that answers the first ClientHello over TLS 1.3 is a fair
+  // sample. A HelloRetryRequest arrives before any key exchange work, and TLS 1.2 is a
+  // different handshake, so either one would skew the comparison.
+  type Hello = Extract<Exchange, { kind: "hello" }>;
+  const direct = (ex: Exchange): ex is Hello =>
+    ex.kind === "hello" && ex.result.tlsVersion === "TLSv1.3" && !ex.result.helloRetryRequest;
+  const pqTimes: number[] = [];
+  const classicalTimes: number[] = [];
+  const connectTimes: number[] = [modern, pqNoShare, tls13Classical, tls12]
+    .filter((ex): ex is Hello => ex.kind === "hello")
     .map((ex) => ex.connectMs);
-  const comparable =
-    modern.kind === "hello" &&
-    tls13Classical.kind === "hello" &&
-    modern.result.tlsVersion === "TLSv1.3" &&
-    !modern.result.helloRetryRequest;
+  const comparable = direct(modern) && direct(tls13Classical);
   if (comparable) {
+    pqTimes.push(modern.helloMs);
+    classicalTimes.push(tls13Classical.helloMs);
+    // Alternate both handshakes on fresh connections so drift affects them equally.
     for (let i = 1; i < TIMING_SAMPLES; i++) {
       const pq = await exchange(ip, hellos.modern);
-      if (pq.kind === "hello") {
+      if (direct(pq)) {
         pqTimes.push(pq.helloMs);
         connectTimes.push(pq.connectMs);
       }
       const classical = await exchange(ip, hellos.tls13Classical);
-      if (classical.kind === "hello") {
+      if (direct(classical)) {
         classicalTimes.push(classical.helloMs);
         connectTimes.push(classical.connectMs);
       }
