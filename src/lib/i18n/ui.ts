@@ -81,6 +81,14 @@ const en = {
     "Certificate records were unavailable, so only the main hosts were checked. Try again in a few minutes.",
   orgSourceNote:
     "Hosts come from public Certificate Transparency logs; only names that are already public are checked.",
+  fixTitleProvider: "How to fix it on {provider}",
+  fixTitleSelfManaged: "How to fix it on your own TLS server",
+  fixTopicPq: "Post-quantum key exchange",
+  fixTopicMinTls: "Minimum TLS version",
+  fixTopicCert: "Certificate",
+  fixDocs: "Documentation",
+  fixDisclaimer:
+    "Steps based on each provider's public documentation as of December 2026. Consoles and defaults change, so confirm them in your account.",
 };
 
 export type UiStrings = typeof en;
@@ -159,6 +167,14 @@ const es: UiStrings = {
     "Los registros de certificados no estaban disponibles, así que solo se comprobaron los hosts principales. Vuelve a intentarlo en unos minutos.",
   orgSourceNote:
     "Los hosts provienen de registros públicos de Certificate Transparency; solo se comprueban nombres que ya son públicos.",
+  fixTitleProvider: "Cómo corregirlo en {provider}",
+  fixTitleSelfManaged: "Cómo corregirlo en tu propio servidor TLS",
+  fixTopicPq: "Intercambio de claves poscuántico",
+  fixTopicMinTls: "Versión mínima de TLS",
+  fixTopicCert: "Certificado",
+  fixDocs: "Documentación",
+  fixDisclaimer:
+    "Pasos basados en la documentación pública de cada proveedor a diciembre de 2026. Las consolas y los valores por defecto cambian, así que confírmalos en tu cuenta.",
 };
 
 export const UI: Record<Locale, UiStrings> = { en, es };
