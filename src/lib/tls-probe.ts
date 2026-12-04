@@ -13,7 +13,7 @@ let cachedKeyMaterial: {
   x25519Mlkem768Share: Buffer;
 } | null = null;
 
-function getProbeKeyMaterial() {
+export function getProbeKeyMaterial() {
   if (cachedKeyMaterial) return cachedKeyMaterial;
 
   // Real X25519 public key (32 bytes from SPKI DER suffix)
@@ -217,7 +217,7 @@ export function normalizeDomain(input: string): string {
   return raw;
 }
 
-async function resolvePublicIp(hostname: string): Promise<{ ip: string; family: 4 | 6 }> {
+export async function resolvePublicIp(hostname: string): Promise<{ ip: string; family: 4 | 6 }> {
   let addresses: { address: string; family: number }[];
   try {
     addresses = await dns.lookup(hostname, { all: true });
@@ -387,7 +387,7 @@ export interface KeyExchangeProbeResult {
   probeMethod: "pq-client-hello" | "classical-fallback" | "legacy-only-fallback";
 }
 
-function parseServerHelloFromBuffer(buf: Buffer): KeyExchangeProbeResult | "need-more" | { alert: number } {
+export function parseServerHelloFromBuffer(buf: Buffer): KeyExchangeProbeResult | "need-more" | { alert: number } {
   // Reassemble handshake bytes across one or more TLS records
   let offset = 0;
   const handshakeChunks: Buffer[] = [];
