@@ -477,7 +477,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
       <div className="w-full flex-1">
         {/* Error */}
         {error && (
-          <div className="mx-auto mt-10 w-full max-w-xl border-t border-[#e5e5e5] pt-6 text-center">
+          <div className="mt-6 w-full border-t border-[#eaeaea] pt-6 text-center sm:mt-14 sm:pt-10">
             <p className="text-[14px] font-medium text-[#cb2431]">Unable to inspect domain</p>
             <p className="mt-1 text-[14px] text-[#666666]">{error}</p>
           </div>
@@ -485,7 +485,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
 
         {/* Loading (first scan) */}
         {loading && !report && (
-          <div className="mx-auto mt-12 w-full max-w-xl border-t border-[#eaeaea] pt-10 text-center">
+          <div className="mt-6 w-full border-t border-[#eaeaea] pt-8 text-center sm:mt-14 sm:pt-10">
             <Loader2 className="mx-auto h-5 w-5 animate-spin text-[#666666]" />
             <p className="mt-3 text-[14px] text-[#666666]">
               Running live TLS 1.3 handshake and inspecting certificate chain
@@ -497,7 +497,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
         {!report && !loading && !error && (
           <section
             aria-label="Changelog"
-            className="mx-auto mt-6 w-full max-w-xl border-t border-[#f0f0f0] pt-5 sm:mt-12 sm:pt-6"
+            className="mt-6 w-full border-t border-[#eaeaea] pt-5 sm:mt-14 sm:pt-8"
           >
             <h2 className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]">
               Changelog
