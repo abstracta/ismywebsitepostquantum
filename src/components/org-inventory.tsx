@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import type { SiteScoreReport } from "@/lib/scoring";
 import type { DiscoveryResult } from "@/lib/discover";
-import { translateTextEs } from "@/lib/i18n/report-es";
+import { translateText } from "@/lib/i18n/report";
 import { DEFAULT_LOCALE, type Locale, type UiStrings } from "@/lib/i18n/ui";
 
 const CHECK_CONCURRENCY = 3;
@@ -56,7 +56,7 @@ export function OrgInventory({
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const tr = (text: string) => (locale === "es" ? translateTextEs(text) : text);
+  const tr = (text: string) => translateText(text, locale);
 
   const run = async () => {
     abortRef.current?.abort();
@@ -125,7 +125,9 @@ export function OrgInventory({
   const busy = phase === "discovering" || phase === "checking";
 
   return (
-    <section className="mt-10 border-t border-[#eaeaea] pt-8">
+    <section
+      className={`mt-10 border-t border-[#eaeaea] pt-8 ${rows.length === 0 ? "print:hidden" : ""}`}
+    >
       <div className="sm:flex sm:items-start sm:justify-between sm:gap-8">
         <div className="max-w-md">
           <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
@@ -137,7 +139,7 @@ export function OrgInventory({
           type="button"
           onClick={() => void run()}
           disabled={busy}
-          className="mt-4 inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-[#754BDE] px-4 text-[13px] font-medium text-[#754BDE] transition hover:bg-[#F5F0FF] disabled:cursor-not-allowed disabled:opacity-50 sm:mt-0"
+          className="mt-4 inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-[#754BDE] px-4 text-[13px] font-medium text-[#754BDE] transition hover:bg-[#F5F0FF] disabled:cursor-not-allowed disabled:opacity-50 sm:mt-0 print:hidden"
         >
           {busy && <Loader2 className="h-4 w-4 animate-spin" />}
           {phase === "discovering"

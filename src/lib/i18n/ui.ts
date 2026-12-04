@@ -1,11 +1,23 @@
-export type Locale = "en" | "es";
+export type Locale = "en" | "es" | "pt";
 
-export const LOCALES: Locale[] = ["en", "es"];
+export const LOCALES: Locale[] = ["en", "es", "pt"];
 export const DEFAULT_LOCALE: Locale = "en";
 export const LOCALE_STORAGE_KEY = "pq-check-locale";
 
 export function isLocale(value: unknown): value is Locale {
-  return value === "en" || value === "es";
+  return typeof value === "string" && (LOCALES as string[]).includes(value);
+}
+
+/**
+ * Picks the first supported language from the browser's ordered preference list
+ * (for example ["pt-BR", "en-US"] resolves to "pt"). Returns null when none is supported.
+ */
+export function detectBrowserLocale(preferred: readonly string[]): Locale | null {
+  for (const tag of preferred) {
+    const base = tag.toLowerCase().split("-")[0];
+    if (isLocale(base)) return base;
+  }
+  return null;
 }
 
 const en = {
@@ -89,6 +101,10 @@ const en = {
   fixDocs: "Documentation",
   fixDisclaimer:
     "Steps based on each provider's public documentation as of December 2026. Consoles and defaults change, so confirm them in your account.",
+  downloadPdf: "Download PDF",
+  pdfTitle: "Post-quantum readiness report",
+  pdfChecked: "Checked on {date}",
+  pdfFileName: "post-quantum-report",
 };
 
 export type UiStrings = typeof en;
@@ -175,6 +191,98 @@ const es: UiStrings = {
   fixDocs: "Documentación",
   fixDisclaimer:
     "Pasos basados en la documentación pública de cada proveedor a diciembre de 2026. Las consolas y los valores por defecto cambian, así que confírmalos en tu cuenta.",
+  downloadPdf: "Descargar PDF",
+  pdfTitle: "Reporte de preparación poscuántica",
+  pdfChecked: "Comprobado el {date}",
+  pdfFileName: "reporte-poscuantico",
 };
 
-export const UI: Record<Locale, UiStrings> = { en, es };
+const pt: UiStrings = {
+  title: "Meu site é pós-quântico?",
+  introBefore:
+    "Verifique se um domínio protege o tráfego de seus visitantes com TLS híbrido pós-quântico (",
+  introAfter: ") e inspecione sua cadeia de certificados.",
+  inputLabel: "Domínio do site",
+  inputPlaceholder: "suaempresa.com",
+  check: "Verificar",
+  checking: "Verificando",
+  languageLabel: "Idioma",
+  errorTitle: "Não foi possível inspecionar o domínio",
+  errorFallback: "Não foi possível analisar este domínio.",
+  errorInspect: "Não foi possível inspecionar o domínio.",
+  loadingText: "Executando um handshake TLS 1.3 real e inspecionando a cadeia de certificados",
+  highestPossible: "Máximo possível hoje",
+  highestPossibleTooltip:
+    "Os últimos 4 pontos estão reservados para certificados web pós-quânticos nativos (como Merkle Tree Certificates), que navegadores e CAs preveem para 2027. Por isso, 96/100 é a pontuação mais alta que um site público pode alcançar hoje.",
+  copied: "Copiado",
+  copyLink: "Copiar link",
+  trafficEncryption: "Criptografia do tráfego",
+  certificates: "Certificados",
+  certificateChain: "Cadeia de certificados",
+  colRole: "Função",
+  colSubject: "Titular",
+  colPublicKey: "Chave pública",
+  colSignature: "Assinatura",
+  colLifetime: "Validade",
+  roleLeaf: "Folha",
+  roleIntermediate: "Intermediária",
+  roleRoot: "Raiz",
+  chromeCutoff: "Corte do Chrome: 15 mar 2027",
+  daysSuffix: " d",
+  status: "Status",
+  nextSteps: "Próximos passos recomendados",
+  ctaLabel: "Trabalhe com a Abstracta",
+  ctaTitle: "Reduza o risco da sua migração pós-quântica",
+  ctaBody:
+    "Ajudamos as equipes a manter sob controle a performance, a compatibilidade e as integrações por meio da validação de ponta a ponta das mudanças de TLS e certificados antes que cheguem à produção.",
+  ctaButton: "Fale com nossa equipe",
+  learnMorePrompt: "Quer entender melhor a criptografia pós-quântica?",
+  learnMoreLink: "Leia nosso guia (em inglês)",
+  learnMoreUrl: "https://abstracta.us/blog/banking/post-quantum-encryption",
+  footerScoresBefore:
+    "A pontuação combina a criptografia do tráfego (60 pts) e a preparação da cadeia de certificados X.509 (40 pts) a partir de verificações de rede observáveis (",
+  footerScoringTable: "tabela de pontuação, em inglês",
+  footerScoresAfter:
+    "). Os resultados se baseiam na melhor orientação pública disponível e não substituem uma avaliação de segurança completa.",
+  footerProvidedBy: "Uma ferramenta da",
+  footerTagline:
+    ", engenharia de qualidade potencializada por IA para equipes que desenvolvem software complexo. Baseada no projeto open source",
+  footerProjectBy: "de Guillermo Rauch (licença MIT).",
+  orgTitle: "Verifique toda a organização",
+  orgBody:
+    "O tráfego mais sensível raramente passa pelo site principal. Encontre os hosts públicos desta organização (login, APIs, apps) e verifique cada um.",
+  orgButton: "Verificar todos os hosts",
+  orgRunAgain: "Executar novamente",
+  orgDiscovering: "Buscando hosts",
+  orgDiscoveringHint:
+    "Consultando registros públicos de certificados. Costuma levar de 10 a 20 segundos.",
+  orgChecking: "Verificando {done} de {total}",
+  orgStatHosts: "Hosts verificados",
+  orgStatNoPq: "Sem troca de chaves pós-quântica",
+  orgStatP256: "Com uma CA P-256 que perde a confiança do Chrome",
+  orgStatLegacyTls: "Ainda aceitam TLS 1.0 ou 1.1",
+  orgColHost: "Host",
+  orgColScore: "Pontuação",
+  orgColKeyExchange: "Troca de chaves",
+  orgUnreachable: "Não foi possível verificar",
+  orgTruncated: "Exibindo {shown} de {total} hosts ativos, primeiro os nomes mais sensíveis.",
+  orgComplete: "Foram encontrados {total} hosts ativos.",
+  orgSourceUnavailable:
+    "Os registros de certificados não estavam disponíveis, então apenas os hosts principais foram verificados. Tente novamente em alguns minutos.",
+  orgSourceNote:
+    "Os hosts vêm de registros públicos de Certificate Transparency; apenas nomes que já são públicos são verificados.",
+  fixTitleProvider: "Como corrigir em {provider}",
+  fixTitleSelfManaged: "Como corrigir no seu próprio servidor TLS",
+  fixTopicPq: "Troca de chaves pós-quântica",
+  fixTopicMinTls: "Versão mínima de TLS",
+  fixTopicCert: "Certificado",
+  fixDocs: "Documentação",
+  fixDisclaimer:
+    "Passos baseados na documentação pública de cada provedor em dezembro de 2026. Os consoles e os valores padrão mudam, portanto confirme-os na sua conta.",
+  downloadPdf: "Baixar PDF",
+  pdfTitle: "Relatório de preparação pós-quântica",
+  pdfChecked: "Verificado em {date}",
+  pdfFileName: "relatorio-pos-quantico",
+};
+
+export const UI: Record<Locale, UiStrings> = { en, es, pt };

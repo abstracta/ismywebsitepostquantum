@@ -1,20 +1,6 @@
-import type { PillarEvaluation, SiteScoreReport } from "@/lib/scoring";
+import type { ReportLocale } from "@/lib/i18n/report";
 
-/**
- * Spanish translation layer for scan reports.
- *
- * The scoring engine (`scoring.ts`) and the probe (`tls-probe.ts`) emit English text and are
- * kept identical to the upstream project so upstream changes merge cleanly. This module
- * translates the emitted strings after the fact by matching them against the templates below.
- * Any string without a matching template is returned unchanged (in English).
- *
- * Templates use `{name}` placeholders. Placeholder names select a transform:
- *   {cd}    countdown ("in 101 days", "today", "3 days ago")
- *   {role}  CA role ("intermediate" / "root")
- *   {tail}  optional trailing clause about the P-256 leaf key
- *   {err}   nested error message (translated recursively)
- *   other   copied verbatim
- */
+// Spanish templates for engine-emitted report strings. See report.ts for how they are applied.
 
 function countdownEs(value: string): string {
   let m = value.match(/^in (\d+) days$/);
@@ -33,7 +19,6 @@ function roleEs(value: string): string {
   return value;
 }
 
-const P256_TAIL_EN = ", and migrate your server leaf key off P-256 as well";
 const P256_TAIL_ES = " y migra también la clave hoja de tu servidor fuera de P-256";
 
 const TEMPLATES: [string, string][] = [
@@ -376,99 +361,9 @@ const TEMPLATES: [string, string][] = [
   ["Failed to inspect domain.", "No se pudo inspeccionar el dominio."],
 ];
 
-interface CompiledTemplate {
-  regex: RegExp;
-  names: string[];
-  target: string;
-}
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function compile([source, target]: [string, string]): CompiledTemplate {
-  const names: string[] = [];
-  const parts = source.split(/\{(\w+)\}/g);
-  let pattern = "";
-  parts.forEach((part, i) => {
-    if (i % 2 === 0) {
-      pattern += escapeRegex(part);
-    } else {
-      names.push(part);
-      pattern += part === "tail" ? "(.*?)" : "(.+?)";
-    }
-  });
-  return { regex: new RegExp(`^${pattern}$`, "s"), names, target };
-}
-
-const COMPILED = TEMPLATES.map(compile);
-const EXACT = new Map(TEMPLATES.filter(([s]) => !s.includes("{")).map(([s, t]) => [s, t]));
-
-const IN_ADDITION_RE = /^(.*?[.!?]) (In addition, this certificate chains to .*)$/s;
-
-function transform(name: string, value: string): string {
-  switch (name) {
-    case "cd":
-      return countdownEs(value);
-    case "role":
-      return roleEs(value);
-    case "tail":
-      return value === P256_TAIL_EN ? P256_TAIL_ES : value;
-    case "err":
-      return translateTextEs(value);
-    default:
-      return value;
-  }
-}
-
-/** Translates one engine-emitted string to Spanish; returns it unchanged when unknown. */
-export function translateTextEs(text: string): string {
-  if (!text) return text;
-  const exact = EXACT.get(text);
-  if (exact !== undefined) return exact;
-
-  for (const tpl of COMPILED) {
-    if (tpl.names.length === 0) continue;
-    const match = tpl.regex.exec(text);
-    if (!match) continue;
-    const values = new Map(tpl.names.map((name, i) => [name, transform(name, match[i + 1])]));
-    return tpl.target.replace(/\{(\w+)\}/g, (_, name: string) => values.get(name) ?? "");
-  }
-
-  // The overall summary may carry an appended "In addition, ..." sentence.
-  const split = IN_ADDITION_RE.exec(text);
-  if (split) {
-    return `${translateTextEs(split[1])} ${translateTextEs(split[2])}`;
-  }
-  return text;
-}
-
-function translatePillar(pillar: PillarEvaluation): PillarEvaluation {
-  return {
-    ...pillar,
-    label: translateTextEs(pillar.label),
-    summary: translateTextEs(pillar.summary),
-    checks: pillar.checks.map((check) => ({
-      ...check,
-      label: translateTextEs(check.label),
-      // Monospace values are wire-level identifiers, except the few that carry English words.
-      value: translateTextEs(check.value),
-    })),
-  };
-}
-
-/** Returns a copy of the report with every human-readable field translated to Spanish. */
-export function translateReportEs(report: SiteScoreReport): SiteScoreReport {
-  return {
-    ...report,
-    verdict: translateTextEs(report.verdict),
-    summary: translateTextEs(report.summary),
-    traffic: translatePillar(report.traffic),
-    certificates: translatePillar(report.certificates),
-    recommendations: report.recommendations.map((rec) => ({
-      ...rec,
-      title: translateTextEs(rec.title),
-      detail: translateTextEs(rec.detail),
-    })),
-  };
-}
+export const reportEs: ReportLocale = {
+  templates: TEMPLATES,
+  countdown: countdownEs,
+  role: roleEs,
+  p256Tail: P256_TAIL_ES,
+};
