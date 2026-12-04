@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { Check, Copy, FileDown, Loader2 } from "lucide-react";
 import type { PillarStatus, SiteScoreReport } from "@/lib/scoring";
 import { ProviderMark } from "@/components/provider-logo";
+import { HandshakeCompat } from "@/components/handshake-compat";
 import { OrgInventory } from "@/components/org-inventory";
 import { getProviderFixes } from "@/lib/remediation";
 import {
@@ -1129,6 +1130,11 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                 </div>
               )}
             </section>
+          )}
+
+          {/* Handshake compatibility analysis */}
+          {rawReport && (
+            <HandshakeCompat key={`compat-${rawReport.domain}`} domain={rawReport.domain} locale={locale} />
           )}
 
           {/* Organization-wide inventory */}

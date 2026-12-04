@@ -32,6 +32,18 @@ The steps live in [`src/lib/remediation.ts`](./src/lib/remediation.ts), in Engli
 
 The layout is plain CSS (`@media print` in [`src/app/globals.css`](./src/app/globals.css) and Tailwind `print:` classes), so the PDF always matches the report on screen and needs no server-side rendering. The suggested file name is `post-quantum-report-<domain>`.
 
+## Handshake compatibility analysis
+
+Each report can run an on-demand analysis that answers what a team asks before enabling post-quantum key exchange: what breaks, and what it costs. It is implemented in [`src/lib/compat.ts`](./src/lib/compat.ts), served by `POST /api/compat` and never changes the score.
+
+- **Client profiles.** Four ClientHello variants show what each generation negotiates: current browsers (post-quantum key share up front), post-quantum clients that send only a classical share, TLS 1.3 clients without post-quantum, and TLS 1.2-only clients.
+- **HelloRetryRequest.** Detects whether the server insists on post-quantum, at the cost of one extra round trip, or takes the classical share the client sent.
+- **Fragmented ClientHello.** Sends the post-quantum ClientHello in two TCP segments. The ML-KEM key share makes the ClientHello larger than one packet, which some firewalls, load balancers and inspection devices mishandle.
+- **ML-KEM-1024.** Checks whether the server accepts the groups CNSA 2.0 requires, read from its group selection without completing a handshake.
+- **Impact.** ClientHello and server key share sizes, and the median time to ServerHello of the post-quantum and classical handshakes over three fresh connections each.
+
+The analysis opens about a dozen connections to the target and is cached for 5 minutes. Timings are taken from the scanner's network, so they are indicative, and the test reaches the public address of the host: it does not cover proxies or firewalls on the client's side.
+
 ## Languages
 
 The interface and the report are available in English, Spanish and Portuguese. The language is resolved in the browser: `?lang=es`, `?lang=pt` or `?lang=en` wins, then the visitor's saved choice, then the first supported language in the browser's ordered preference list (`navigator.languages`), and English otherwise. Share a translated report with `/<domain>?lang=es` or `/<domain>?lang=pt`.
