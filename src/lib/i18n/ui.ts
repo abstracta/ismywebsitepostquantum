@@ -58,6 +58,29 @@ const en = {
   footerTagline:
     ", AI-powered quality engineering for teams building complex software. Based on the open source",
   footerProjectBy: "project by Guillermo Rauch (MIT license).",
+  orgTitle: "Check the whole organization",
+  orgBody:
+    "The most sensitive traffic rarely goes through the main website. Find this organization's public hosts (login, APIs, apps) and check each one.",
+  orgButton: "Check all hosts",
+  orgRunAgain: "Run again",
+  orgDiscovering: "Finding hosts",
+  orgDiscoveringHint:
+    "Looking up public certificate records. This usually takes 10 to 20 seconds.",
+  orgChecking: "Checking {done} of {total}",
+  orgStatHosts: "Hosts checked",
+  orgStatNoPq: "Without post-quantum key exchange",
+  orgStatP256: "With a P-256 CA losing Chrome trust",
+  orgStatLegacyTls: "Still accepting TLS 1.0 or 1.1",
+  orgColHost: "Host",
+  orgColScore: "Score",
+  orgColKeyExchange: "Key exchange",
+  orgUnreachable: "Could not be checked",
+  orgTruncated: "Showing {shown} of {total} active hosts, most sensitive names first.",
+  orgComplete: "{total} active hosts found.",
+  orgSourceUnavailable:
+    "Certificate records were unavailable, so only the main hosts were checked. Try again in a few minutes.",
+  orgSourceNote:
+    "Hosts come from public Certificate Transparency logs; only names that are already public are checked.",
 };
 
 export type UiStrings = typeof en;
@@ -113,6 +136,29 @@ const es: UiStrings = {
   footerTagline:
     ", ingeniería de calidad potenciada por IA para equipos que desarrollan software complejo. Basada en el proyecto open source",
   footerProjectBy: "de Guillermo Rauch (licencia MIT).",
+  orgTitle: "Comprueba toda la organización",
+  orgBody:
+    "El tráfico más sensible rara vez pasa por el sitio principal. Encuentra los hosts públicos de esta organización (login, APIs, apps) y comprueba cada uno.",
+  orgButton: "Comprobar todos los hosts",
+  orgRunAgain: "Volver a ejecutar",
+  orgDiscovering: "Buscando hosts",
+  orgDiscoveringHint:
+    "Consultando registros públicos de certificados. Suele tardar entre 10 y 20 segundos.",
+  orgChecking: "Comprobando {done} de {total}",
+  orgStatHosts: "Hosts comprobados",
+  orgStatNoPq: "Sin intercambio de claves poscuántico",
+  orgStatP256: "Con una CA P-256 que pierde la confianza de Chrome",
+  orgStatLegacyTls: "Aún aceptan TLS 1.0 o 1.1",
+  orgColHost: "Host",
+  orgColScore: "Puntaje",
+  orgColKeyExchange: "Intercambio de claves",
+  orgUnreachable: "No se pudo comprobar",
+  orgTruncated: "Se muestran {shown} de {total} hosts activos, primero los nombres más sensibles.",
+  orgComplete: "Se encontraron {total} hosts activos.",
+  orgSourceUnavailable:
+    "Los registros de certificados no estaban disponibles, así que solo se comprobaron los hosts principales. Vuelve a intentarlo en unos minutos.",
+  orgSourceNote:
+    "Los hosts provienen de registros públicos de Certificate Transparency; solo se comprueban nombres que ya son públicos.",
 };
 
 export const UI: Record<Locale, UiStrings> = { en, es };

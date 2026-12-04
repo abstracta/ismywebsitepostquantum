@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { Check, Copy, Loader2 } from "lucide-react";
 import type { PillarStatus, SiteScoreReport } from "@/lib/scoring";
 import { ProviderMark } from "@/components/provider-logo";
+import { OrgInventory } from "@/components/org-inventory";
 import {
   BRAND_CONTACT_URL,
   BRAND_URL,
@@ -969,6 +970,11 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                 ))}
               </ul>
             </section>
+          )}
+
+          {/* Organization-wide inventory */}
+          {rawReport && (
+            <OrgInventory key={rawReport.domain} domain={rawReport.domain} locale={locale} t={t} />
           )}
         </div>
       )}

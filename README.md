@@ -12,6 +12,14 @@ The probe and the scoring engine are unchanged from the original project. This e
 
 Branding values (contact URL, watermark, names) live in [`src/lib/brand.ts`](./src/lib/brand.ts).
 
+## Organization inventory
+
+Below a report, "Check all hosts" finds the organization's public hostnames and checks each one, worst score first, with totals for hosts without post-quantum key exchange, hosts chaining to a P-256 CA, and hosts still accepting TLS 1.0 or 1.1.
+
+- **Discovery** (`POST /api/discover`, [`src/lib/discover.ts`](./src/lib/discover.ts)): reads public Certificate Transparency logs through crt.sh and Cert Spotter, keeps names with a currently valid certificate that resolve in DNS, and returns up to 20 hosts, prioritizing names that suggest sensitive traffic (login, API, app, and similar). Nothing is guessed or brute-forced. The organization domain is sent to those two third-party services.
+- **Checks**: the browser then calls `POST /api/check` for each host, three at a time, so every host goes through the same cache, bot protection, and SSRF validation as a single check.
+- Discovery results are cached for one hour on Vercel. If both sources are unavailable, only the main domain and its `www` host are checked.
+
 ## Languages
 
 The interface and the report are available in English and Spanish. The language is resolved in the browser: `?lang=es` (or `?lang=en`) wins, then the visitor's saved choice, then the browser language. Share a Spanish report with `/<domain>?lang=es`.
