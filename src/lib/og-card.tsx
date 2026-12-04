@@ -37,18 +37,18 @@ async function loadOgFonts(): Promise<OgFontList> {
   if (!fontsPromise) {
     fontsPromise = (async () => {
       const [geistRegular, geistSemiBold, geistMonoRegular, geistMonoMedium] = await Promise.all([
-        loadGoogleFont("Geist", 400),
-        loadGoogleFont("Geist", 600),
+        loadGoogleFont("Sora", 400),
+        loadGoogleFont("Sora", 600),
         loadGoogleFont("Geist Mono", 400),
         loadGoogleFont("Geist Mono", 500),
       ]);
 
       const fonts: NonNullable<OgFontList> = [];
       if (geistRegular) {
-        fonts.push({ name: "Geist", data: geistRegular, weight: 400, style: "normal" });
+        fonts.push({ name: "Sora", data: geistRegular, weight: 400, style: "normal" });
       }
       if (geistSemiBold) {
-        fonts.push({ name: "Geist", data: geistSemiBold, weight: 600, style: "normal" });
+        fonts.push({ name: "Sora", data: geistSemiBold, weight: 600, style: "normal" });
       }
       if (geistMonoRegular) {
         fonts.push({ name: "Geist Mono", data: geistMonoRegular, weight: 400, style: "normal" });
@@ -72,7 +72,7 @@ function gradeHex(grade: SiteScoreReport["grade"]): string {
 function barHex(status: PillarStatus): string {
   if (status === "post-quantum") return "#0a7f53";
   if (status === "weak") return "#cb2431";
-  if (status === "interim") return "#171717";
+  if (status === "interim") return "#3C1464";
   return "#b45309";
 }
 
@@ -116,7 +116,7 @@ async function renderCard(
           backgroundColor: "#ffffff",
           color: "#171717",
           padding: "56px 72px",
-          fontFamily: "Geist, sans-serif",
+          fontFamily: "Sora, sans-serif",
         }}
       >
         {/* Top Header */}
@@ -137,7 +137,7 @@ async function renderCard(
               color: "#171717",
             }}
           >
-            Is my website post-quantum?
+            Is my website post-quantum? · Abstracta
           </div>
           <div
             style={{
@@ -148,7 +148,7 @@ async function renderCard(
               color: "#666666",
             }}
           >
-            ismywebsitepostquantum.com
+            abstracta.us
           </div>
         </div>
 
@@ -553,7 +553,7 @@ export async function renderFallbackOgImage(
           backgroundColor: "#ffffff",
           color: "#171717",
           padding: "56px 72px",
-          fontFamily: "Geist, sans-serif",
+          fontFamily: "Sora, sans-serif",
         }}
       >
         <div
@@ -566,7 +566,7 @@ export async function renderFallbackOgImage(
           }}
         >
           <div style={{ fontSize: "26px", fontWeight: 600, letterSpacing: "-0.03em" }}>
-            Is my website post-quantum?
+            Is my website post-quantum? · Abstracta
           </div>
           <div
             style={{
@@ -575,7 +575,7 @@ export async function renderFallbackOgImage(
               color: "#666666",
             }}
           >
-            ismywebsitepostquantum.com
+            abstracta.us
           </div>
         </div>
 

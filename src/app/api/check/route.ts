@@ -110,7 +110,7 @@ export async function GET(request: NextRequest) {
   const domain = request.nextUrl.searchParams.get("domain");
   if (!domain || !domain.trim()) {
     return NextResponse.json(
-      { error: "Missing ?domain= query parameter (e.g. /api/check?domain=vercel.com)." },
+      { error: "Missing ?domain= query parameter (e.g. /api/check?domain=example.com)." },
       { status: 400 }
     );
   }

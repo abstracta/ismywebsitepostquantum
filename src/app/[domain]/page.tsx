@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Scanner } from "@/components/scanner";
 import { normalizeDomain } from "@/lib/tls-probe";
+import { SITE_NAME } from "@/lib/brand";
 import { getCachedReport } from "@/lib/scan-cache";
 
 export const revalidate = 300;
@@ -35,8 +36,8 @@ export async function generateMetadata({ params }: DomainPageProps): Promise<Met
 
   const cached = await getCachedReport(clean);
   const title = cached
-    ? `${clean}: ${cached.overallScore}/100 (${cached.grade}) - Is my website post-quantum?`
-    : `${clean} - Is my website post-quantum?`;
+    ? `${clean}: ${cached.overallScore}/100 (${cached.grade}) - ${SITE_NAME}`
+    : `${clean} - ${SITE_NAME}`;
   const description = cached
     ? `${cached.verdict}. Traffic ${cached.traffic.score}/60, Certificates ${cached.certificates.score}/40.`
     : `Live post-quantum TLS key exchange (ML-KEM) and certificate readiness score for ${clean}.`;
