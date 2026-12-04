@@ -6,5 +6,9 @@ initBotId({
       path: "/api/check",
       method: "POST",
     },
+    {
+      path: "/api/discover",
+      method: "POST",
+    },
   ],
 });
