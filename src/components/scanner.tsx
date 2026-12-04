@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Loader2 } from "lucide-react";
+import { Check, Copy, FileDown, Loader2 } from "lucide-react";
 import type { PillarStatus, SiteScoreReport } from "@/lib/scoring";
 import { ProviderMark } from "@/components/provider-logo";
 import { OrgInventory } from "@/components/org-inventory";
@@ -483,6 +483,20 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
     }
   };
 
+  // PDF export uses the browser's print engine with the print stylesheet in globals.css.
+  // The document title becomes the suggested file name.
+  const handleExportPdf = () => {
+    if (!report || typeof window === "undefined") return;
+    const previousTitle = document.title;
+    const restore = () => {
+      document.title = previousTitle;
+      window.removeEventListener("afterprint", restore);
+    };
+    window.addEventListener("afterprint", restore);
+    document.title = `${t.pdfFileName}-${report.domain}`;
+    window.print();
+  };
+
   const handleReset = (e: React.MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
     abortRef.current?.abort();
@@ -504,13 +518,13 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
   };
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 pt-6 pb-10 sm:px-6 sm:pt-20 sm:pb-12">
+    <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 pt-6 pb-10 sm:px-6 sm:pt-20 sm:pb-12 print:min-h-0 print:max-w-none print:p-0">
       {/* Centered Hero */}
       <header className="mx-auto w-full text-center">
         <div
           role="group"
           aria-label={t.languageLabel}
-          className="mb-4 flex justify-end gap-1 font-mono text-[12px] sm:mb-2"
+          className="mb-4 flex justify-end gap-1 font-mono text-[12px] sm:mb-2 print:hidden"
         >
           {LOCALES.map((code) => (
             <button
@@ -533,12 +547,12 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
           target="_blank"
           rel="noreferrer"
           aria-label="Abstracta"
-          className="mb-5 inline-block sm:mb-8"
+          className="mb-5 inline-block sm:mb-8 print:mb-4"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/abstracta-logo.svg" alt="Abstracta" width={136} height={34} />
         </a>
-        <h1 className="whitespace-nowrap text-[clamp(20px,5.3vw,44px)] leading-[1.15] font-semibold tracking-[-0.03em] text-[#3C1464]">
+        <h1 className="print:hidden whitespace-nowrap text-[clamp(20px,5.3vw,44px)] leading-[1.15] font-semibold tracking-[-0.03em] text-[#3C1464]">
           <a
             href="/"
             onClick={handleReset}
@@ -547,7 +561,24 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
             {t.title}
           </a>
         </h1>
-        <p className="mx-auto mt-2 max-w-lg text-[14px] leading-[1.55] text-[#666666] sm:mt-4 sm:text-[15px] sm:leading-[1.6]">
+        {/* Print-only report heading (PDF export) */}
+        {report && (
+          <div className="hidden print:block">
+            <p className="text-[24px] leading-[1.2] font-semibold tracking-[-0.02em] text-[#3C1464]">
+              {t.pdfTitle}
+            </p>
+            <p className="mt-1.5 text-[12px] text-[#595959]">
+              {t.pdfChecked.replace(
+                "{date}",
+                new Date(report.scannedAt).toLocaleString(locale, {
+                  dateStyle: "long",
+                  timeStyle: "short",
+                })
+              )}
+            </p>
+          </div>
+        )}
+        <p className="print:hidden mx-auto mt-2 max-w-lg text-[14px] leading-[1.55] text-[#666666] sm:mt-4 sm:text-[15px] sm:leading-[1.6]">
           {t.introBefore}
           <a
             href="https://en.wikipedia.org/wiki/Transport_Layer_Security#Post-quantum_key_exchange"
@@ -565,7 +596,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
           action="/"
           method="get"
           onSubmit={handleSubmit}
-          className="mx-auto mt-4 flex max-w-xl flex-col gap-2 sm:mt-8 sm:flex-row"
+          className="mx-auto mt-4 flex max-w-xl flex-col gap-2 sm:mt-8 sm:flex-row print:hidden"
         >
           <input
             ref={inputRef}
@@ -599,7 +630,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
         </form>
 
         {/* Minimal Preset Links */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[13px] text-[#666666] sm:mt-4 sm:gap-x-3.5 sm:gap-y-1">
+        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[13px] text-[#666666] sm:mt-4 sm:gap-x-3.5 sm:gap-y-1 print:hidden">
           {PRESET_DOMAINS.map((d) => (
             <button
               key={d}
@@ -636,7 +667,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
         {/* Results */}
         {report && (
           <div
-            className={`mt-6 w-full border-t border-[#eaeaea] pt-5 transition-opacity duration-150 sm:mt-14 sm:pt-10 ${
+            className={`mt-6 w-full border-t border-[#eaeaea] pt-5 transition-opacity duration-150 sm:mt-14 sm:pt-10 print:mt-6 print:pt-6 ${
               loading ? "opacity-50" : "opacity-100"
             }`}
           >
@@ -709,7 +740,15 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                 )}
               </div>
 
-              <div className="flex items-center gap-3 text-[12px] text-[#666666]">
+              <div className="flex items-center gap-3 text-[12px] text-[#666666] print:hidden">
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  className="inline-flex items-center gap-1 transition hover:text-[#171717]"
+                >
+                  <FileDown className="h-3.5 w-3.5" />
+                  {t.downloadPdf}
+                </button>
                 <button
                   type="button"
                   onClick={handleCopyShare}
@@ -976,7 +1015,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
               </ul>
 
               {fixes.length > 0 && (
-                <div className="mt-6 rounded-xl bg-[#F5F0FF] px-5 py-5 sm:px-6">
+                <div className="print-keep mt-6 rounded-xl bg-[#F5F0FF] px-5 py-5 sm:px-6">
                   <h4 className="text-[14px] font-semibold text-[#3C1464]">
                     {report.provider
                       ? t.fixTitleProvider.replace("{provider}", report.provider.name)
@@ -1035,7 +1074,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
       {/* Abstracta call to action */}
       <section
         aria-label={t.ctaLabel}
-        className="mt-10 rounded-xl bg-[#F5F0FF] px-5 py-6 sm:mt-16 sm:flex sm:items-center sm:justify-between sm:gap-8 sm:px-8 sm:py-7"
+        className="print-keep mt-10 rounded-xl bg-[#F5F0FF] px-5 py-6 sm:mt-16 print:mt-10 sm:flex sm:items-center sm:justify-between sm:gap-8 sm:px-8 sm:py-7"
       >
         <div className="max-w-md">
           <h2 className="text-[17px] leading-[1.3] font-semibold tracking-[-0.01em] text-[#3C1464]">

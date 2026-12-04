@@ -36,3 +36,55 @@ a {
     font-size: 16px;
   }
 }
+
+/* PDF export: the report is printed with the browser's print engine ("Save as PDF"). */
+@page {
+  size: A4;
+  margin: 14mm 14mm 16mm;
+}
+
+@media print {
+  html,
+  body {
+    overflow: visible;
+    /* Keep score bars, status dots, and brand surfaces in the PDF */
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Do not split a block across pages when it can be avoided */
+  li,
+  tr,
+  dl > div,
+  pre,
+  .print-keep {
+    break-inside: avoid;
+  }
+
+  /* Tables must fit the page width instead of scrolling */
+  .overflow-x-auto {
+    overflow: visible !important;
+  }
+
+  table td,
+  table th {
+    white-space: normal !important;
+  }
+
+  table .truncate {
+    max-width: 190px;
+    overflow: visible;
+    white-space: normal;
+  }
+
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+  }
+
+  /* Dev-only overlays */
+  nextjs-portal {
+    display: none !important;
+  }
+}

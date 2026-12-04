@@ -26,6 +26,12 @@ Under "Recommended next steps", the report adds a "How to fix it on <provider>" 
 
 The steps live in [`src/lib/remediation.ts`](./src/lib/remediation.ts), in English and Spanish, each with a link to the provider documentation it was checked against (December 2026). A topic the provider does not document falls back to a generic message instead of a guess. When updating a step, re-read the linked page.
 
+## PDF export
+
+"Download PDF" on a report opens the browser's print dialog with a print layout: Abstracta header, report title and check date, the full report, the provider-specific fixes, and the contact section. The organization inventory is included when it has been run. Choose "Save as PDF" as the destination.
+
+The layout is plain CSS (`@media print` in [`src/app/globals.css`](./src/app/globals.css) and Tailwind `print:` classes), so the PDF always matches the report on screen and needs no server-side rendering. The suggested file name is `post-quantum-report-<domain>`.
+
 ## Languages
 
 The interface and the report are available in English and Spanish. The language is resolved in the browser: `?lang=es` (or `?lang=en`) wins, then the visitor's saved choice, then the browser language. Share a Spanish report with `/<domain>?lang=es`.

@@ -89,6 +89,10 @@ const en = {
   fixDocs: "Documentation",
   fixDisclaimer:
     "Steps based on each provider's public documentation as of December 2026. Consoles and defaults change, so confirm them in your account.",
+  downloadPdf: "Download PDF",
+  pdfTitle: "Post-quantum readiness report",
+  pdfChecked: "Checked on {date}",
+  pdfFileName: "post-quantum-report",
 };
 
 export type UiStrings = typeof en;
@@ -175,6 +179,10 @@ const es: UiStrings = {
   fixDocs: "Documentación",
   fixDisclaimer:
     "Pasos basados en la documentación pública de cada proveedor a diciembre de 2026. Las consolas y los valores por defecto cambian, así que confírmalos en tu cuenta.",
+  downloadPdf: "Descargar PDF",
+  pdfTitle: "Reporte de preparación poscuántica",
+  pdfChecked: "Comprobado el {date}",
+  pdfFileName: "reporte-poscuantico",
 };
 
 export const UI: Record<Locale, UiStrings> = { en, es };
