@@ -203,13 +203,13 @@ export function normalizeDomain(input: string): string {
   raw = raw.replace(/\.$/, "");
 
   if (!raw || raw.length > 253) {
-    throw new Error("Please enter a valid domain name (e.g. vercel.com).");
+    throw new Error("Please enter a valid domain name (e.g. example.com).");
   }
   if (net.isIP(raw)) {
     throw new Error("Please enter a domain name rather than a raw IP address.");
   }
   if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(raw)) {
-    throw new Error("Please enter a valid public domain name (e.g. vercel.com).");
+    throw new Error("Please enter a valid public domain name (e.g. example.com).");
   }
   if (raw.endsWith(".local") || raw.endsWith(".internal") || raw.endsWith(".localhost")) {
     throw new Error("Local and internal domains cannot be scanned.");
@@ -1080,7 +1080,7 @@ function runHeadHeaders(
         rejectUnauthorized: false,
         headers: {
           Host: hostname,
-          "User-Agent": "Mozilla/5.0 (compatible; ismywebsitepostquantum/1.0)",
+          "User-Agent": "Mozilla/5.0 (compatible; pq-readiness-check/1.0)",
         },
       },
       (res) => {

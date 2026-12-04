@@ -1,22 +1,86 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Loader2 } from "lucide-react";
 import type { PillarStatus, SiteScoreReport } from "@/lib/scoring";
 import { ProviderMark } from "@/components/provider-logo";
+import {
+  BRAND_CONTACT_URL,
+  BRAND_URL,
+  BRAND_WATERMARK,
+  SCORING_TABLE_URL,
+  SITE_NAME,
+  UPSTREAM_REPO_URL,
+} from "@/lib/brand";
+import { translateReportEs, translateTextEs } from "@/lib/i18n/report-es";
+import { DEFAULT_LOCALE, LOCALES, LOCALE_STORAGE_KEY, UI, isLocale, type Locale } from "@/lib/i18n/ui";
 
 const PRESET_DOMAINS = [
-  "vercel.com",
-  "rauch.com",
+  "google.com",
+  "cloudflare.com",
+  "github.com",
+  "wikipedia.org",
   "amazon.com",
   "apple.com",
-  "cloudflare.com",
-  "chase.com",
-  "citi.com",
-  "google.com",
 ];
 
 const AUTHORITY_LINKS: { phrase: string; url: string }[] = [
+  {
+    phrase: "Chrome deja de confiar en las claves de CA P-256",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "Chrome dejó de confiar en las claves de CA P-256",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "Chrome deja de confiar en las CA P-256",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "Chrome dejó de confiar en las CA P-256",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "Chrome deja de confiar",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "Chrome dejó de confiar",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "fecha límite de Chrome del 15 de marzo de 2027",
+    url: "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+  },
+  {
+    phrase: "guía interina de PKI de la NSA",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "guía interina de la NSA",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "guía de la NSA",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "aviso de la NSA",
+    url: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+  },
+  {
+    phrase: "análisis independiente",
+    url: "https://words.filippo.io/nsa-advisory/",
+  },
+  {
+    phrase: "estándar final de NIST",
+    url: "https://csrc.nist.gov/pubs/fips/203/final",
+  },
+  {
+    phrase: "pasos de abajo",
+    url: "#next-steps",
+  },
   {
     phrase: "X25519MLKEM768",
     url: "https://en.wikipedia.org/wiki/Transport_Layer_Security#Post-quantum_key_exchange",
@@ -132,7 +196,7 @@ function LinkedCopy({ text }: { text: string }) {
             href={url}
             target={isHash ? undefined : "_blank"}
             rel={isHash ? undefined : "noreferrer"}
-            className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
+            className="underline decoration-[#AB98E5] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#754BDE]"
           >
             {part}
           </a>
@@ -152,7 +216,7 @@ function gradeColor(grade: SiteScoreReport["grade"]) {
 function barColor(status: PillarStatus) {
   if (status === "post-quantum") return "bg-[#0a7f53]";
   if (status === "weak") return "bg-[#cb2431]";
-  if (status === "interim") return "bg-[#171717]";
+  if (status === "interim") return "bg-[#3C1464]";
   return "bg-[#b45309]";
 }
 
@@ -178,11 +242,18 @@ function dotColor(status: "pass" | "info" | "warn" | "fail") {
 
 export function Scanner({ initialDomain }: { initialDomain?: string }) {
   const [loading, setLoading] = useState(Boolean(initialDomain));
-  const [error, setError] = useState<string | null>(null);
-  const [report, setReport] = useState<SiteScoreReport | null>(null);
+  const [rawError, setError] = useState<string | null>(null);
+  const [rawReport, setReport] = useState<SiteScoreReport | null>(null);
+  const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
+  const t = UI[locale];
+  const report = useMemo(
+    () => (rawReport && locale === "es" ? translateReportEs(rawReport) : rawReport),
+    [rawReport, locale]
+  );
   const [copied, setCopied] = useState(false);
   const [showWatermark, setShowWatermark] = useState(false);
   const [showMaxTooltip, setShowMaxTooltip] = useState(false);
+  const error = rawError && locale === "es" ? translateTextEs(rawError) : rawError;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const watermarkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -269,6 +340,37 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
     };
   }, [flashWatermark]);
 
+  // Resolve the locale on the client: ?lang= wins, then the saved choice, then the browser language.
+  useEffect(() => {
+    let next: Locale = DEFAULT_LOCALE;
+    try {
+      const fromQuery = new URLSearchParams(window.location.search).get("lang");
+      const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+      if (isLocale(fromQuery)) next = fromQuery;
+      else if (isLocale(saved)) next = saved;
+      else if (navigator.language?.toLowerCase().startsWith("es")) next = "es";
+    } catch {
+      // ignore storage or URL access errors
+    }
+    setLocale(next);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
+  const switchLocale = (next: Locale) => {
+    setLocale(next);
+    try {
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("lang");
+      window.history.replaceState({}, "", url.pathname + url.search);
+    } catch {
+      // ignore
+    }
+  };
+
   const runCheck = useCallback(async (targetDomain: string, updateUrl = true) => {
     const trimmed = targetDomain.trim();
     if (!trimmed) return;
@@ -290,7 +392,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
         .replace(/^https?:\/\//, "")
         .split("/")[0];
       window.history.replaceState({}, "", `/${encodeURIComponent(clean)}`);
-      document.title = `${clean} - Is my website post-quantum?`;
+      document.title = `${clean} - ${SITE_NAME}`;
     }
 
     try {
@@ -307,7 +409,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
       const nextReport = data as SiteScoreReport;
       setReport(nextReport);
       if (typeof document !== "undefined") {
-        document.title = `${nextReport.domain} - Is my website post-quantum?`;
+        document.title = `${nextReport.domain} - ${SITE_NAME}`;
       }
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
@@ -364,7 +466,8 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
 
   const handleCopyShare = async () => {
     if (!report || typeof window === "undefined") return;
-    const shareUrl = `${window.location.origin}/${encodeURIComponent(report.domain)}`;
+    const langSuffix = locale === DEFAULT_LOCALE ? "" : `?lang=${locale}`;
+    const shareUrl = `${window.location.origin}/${encodeURIComponent(report.domain)}${langSuffix}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
@@ -387,7 +490,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
     setShowMaxTooltip(false);
     if (typeof window !== "undefined") {
       window.history.replaceState({}, "", "/");
-      document.title = "Is my website post-quantum?";
+      document.title = SITE_NAME;
       if (window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) {
         inputRef.current?.focus({ preventScroll: true });
       }
@@ -398,26 +501,57 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
     <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 pt-6 pb-10 sm:px-6 sm:pt-20 sm:pb-12">
       {/* Centered Hero */}
       <header className="mx-auto w-full text-center">
-        <h1 className="whitespace-nowrap text-[clamp(20px,5.3vw,44px)] leading-[1.15] font-semibold tracking-[-0.03em] text-[#171717]">
+        <div
+          role="group"
+          aria-label={t.languageLabel}
+          className="mb-4 flex justify-end gap-1 font-mono text-[12px] sm:mb-2"
+        >
+          {LOCALES.map((code) => (
+            <button
+              key={code}
+              type="button"
+              onClick={() => switchLocale(code)}
+              aria-pressed={locale === code}
+              className={`rounded px-1.5 py-0.5 uppercase transition ${
+                locale === code
+                  ? "bg-[#F5F0FF] font-medium text-[#3C1464]"
+                  : "text-[#8f8f8f] hover:text-[#3C1464]"
+              }`}
+            >
+              {code}
+            </button>
+          ))}
+        </div>
+        <a
+          href={BRAND_URL}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Abstracta"
+          className="mb-5 inline-block sm:mb-8"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/abstracta-logo.svg" alt="Abstracta" width={136} height={34} />
+        </a>
+        <h1 className="whitespace-nowrap text-[clamp(20px,5.3vw,44px)] leading-[1.15] font-semibold tracking-[-0.03em] text-[#3C1464]">
           <a
             href="/"
             onClick={handleReset}
             className="text-inherit no-underline hover:no-underline focus:outline-none"
           >
-            Is my website post-quantum?
+            {t.title}
           </a>
         </h1>
         <p className="mx-auto mt-2 max-w-lg text-[14px] leading-[1.55] text-[#666666] sm:mt-4 sm:text-[15px] sm:leading-[1.6]">
-          Check whether a domain protects visitor traffic with hybrid post-quantum TLS (
+          {t.introBefore}
           <a
             href="https://en.wikipedia.org/wiki/Transport_Layer_Security#Post-quantum_key_exchange"
             target="_blank"
             rel="noreferrer"
-            className="font-mono text-[13px] text-[#171717] underline decoration-[#d4d4d4] underline-offset-2 transition hover:decoration-[#171717]"
+            className="font-mono text-[13px] text-[#171717] underline decoration-[#AB98E5] underline-offset-2 transition hover:decoration-[#754BDE]"
           >
             X25519MLKEM768
           </a>
-          ) and inspect its certificate chain.
+          {t.introAfter}
         </p>
 
         {/* Centered Search Input */}
@@ -433,27 +567,27 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
             name="domain"
             type="text"
             defaultValue={initialDomain ?? ""}
-            placeholder="vercel.com"
+            placeholder={t.inputPlaceholder}
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
             inputMode="url"
             enterKeyHint="go"
-            aria-label="Website domain"
-            className="h-11 w-full appearance-none rounded-md border border-[#e5e5e5] bg-white px-3.5 font-mono text-[16px] text-[#171717] outline-none transition placeholder:text-[#a3a3a3] focus:border-[#171717] sm:flex-1 sm:text-[14px]"
+            aria-label={t.inputLabel}
+            className="h-11 w-full appearance-none rounded-md border border-[#e5e5e5] bg-white px-3.5 font-mono text-[16px] text-[#171717] outline-none transition placeholder:text-[#a3a3a3] focus:border-[#754BDE] sm:flex-1 sm:text-[14px]"
           />
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-[#171717] px-4 text-[14px] font-medium text-white transition hover:bg-[#333333] disabled:cursor-not-allowed disabled:opacity-40 sm:w-32"
+            className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-[#754BDE] px-4 text-[14px] font-medium text-white transition hover:bg-[#3C1464] disabled:cursor-not-allowed disabled:opacity-40 sm:w-32"
           >
             {loading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Checking
+                {t.checking}
               </>
             ) : (
-              "Check"
+              t.check
             )}
           </button>
         </form>
@@ -478,7 +612,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
         {/* Error */}
         {error && (
           <div className="mt-6 w-full border-t border-[#eaeaea] pt-6 text-center sm:mt-14 sm:pt-10">
-            <p className="text-[14px] font-medium text-[#cb2431]">Unable to inspect domain</p>
+            <p className="text-[14px] font-medium text-[#cb2431]">{t.errorTitle}</p>
             <p className="mt-1 text-[14px] text-[#666666]">{error}</p>
           </div>
         )}
@@ -488,55 +622,9 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
           <div className="mt-6 w-full border-t border-[#eaeaea] pt-8 text-center sm:mt-14 sm:pt-10">
             <Loader2 className="mx-auto h-5 w-5 animate-spin text-[#666666]" />
             <p className="mt-3 text-[14px] text-[#666666]">
-              Running live TLS 1.3 handshake and inspecting certificate chain
+              {t.loadingText}
             </p>
           </div>
-        )}
-
-        {/* Minimal Homepage Changelog */}
-        {!report && !loading && !error && (
-          <section
-            aria-label="Changelog"
-            className="mt-6 w-full border-t border-[#eaeaea] pt-5 sm:mt-14 sm:pt-8"
-          >
-            <h2 className="text-[11px] font-medium tracking-[0.04em] uppercase text-[#8f8f8f]">
-              Changelog
-            </h2>
-            <ul className="mt-2.5 space-y-2 text-[12px] leading-[1.5] text-[#666666] sm:mt-3 sm:space-y-2.5 sm:text-[13px] sm:leading-[1.55]">
-              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-                <time
-                  dateTime="2026-12-04"
-                  className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
-                >
-                  2026-12-04
-                </time>
-                <span>
-                  Demoted ECDSA P-256 CAs to 0/40 certificate points ahead of{" "}
-                  <a
-                    href="https://blog.google/security/keeping-https-connections-safe-in-chrome/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline decoration-[#d4d4d4] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#171717]"
-                  >
-                    Chrome&apos;s March 15, 2027 distrust
-                  </a>{" "}
-                  and tightened P-256 leaf scoring.
-                </span>
-              </li>
-              <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-                <time
-                  dateTime="2026-12-03"
-                  className="shrink-0 font-mono text-[11px] tabular-nums text-[#8f8f8f] sm:text-[12px]"
-                >
-                  2026-12-03
-                </time>
-                <span>
-                  Launched live TLS 1.3 ML-KEM handshake probe and X.509 certificate chain
-                  inspector.
-                </span>
-              </li>
-            </ul>
-          </section>
         )}
 
         {/* Results */}
@@ -576,7 +664,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                     showWatermark ? "block opacity-100" : "hidden sm:block opacity-0"
                   }`}
                 >
-                  ismywebsitepostquantum.com
+                  {BRAND_WATERMARK}
                 </div>
                 <div className="flex items-baseline gap-2 tabular-nums sm:justify-end">
                   <span
@@ -598,7 +686,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                       aria-describedby="max-score-tooltip"
                       className="peer cursor-help text-[11px] text-[#737373] underline decoration-dotted decoration-[#cccccc] underline-offset-2 transition hover:text-[#171717] hover:decoration-[#737373] focus:outline-none"
                     >
-                      Highest possible today
+                      {t.highestPossible}
                     </button>
                     <div
                       id="max-score-tooltip"
@@ -609,9 +697,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                           : "opacity-0 peer-hover:opacity-100 peer-focus-visible:opacity-100"
                       }`}
                     >
-                      The last 4 points are reserved for native post-quantum web certificates (like
-                      Merkle Tree Certificates), which browsers and CAs are targeting for 2027,
-                      making 96/100 the highest score any public site can hit today.
+                      {t.highestPossibleTooltip}
                     </div>
                   </div>
                 )}
@@ -626,12 +712,12 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                   {copied ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-[#0a7f53]" />
-                      Copied
+                      {t.copied}
                     </>
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5" />
-                      Copy link
+                      {t.copyLink}
                     </>
                   )}
                 </button>
@@ -655,7 +741,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
           <section className="mt-8 grid grid-cols-1 gap-4 border-t border-[#eaeaea] pt-6 sm:grid-cols-2 sm:gap-8">
             <div>
               <div className="mb-2 flex items-baseline justify-between text-[13px]">
-                <span className="font-medium text-[#171717]">Traffic encryption</span>
+                <span className="font-medium text-[#171717]">{t.trafficEncryption}</span>
                 <span className="tabular-nums text-[#666666]">
                   <strong className="font-medium text-[#171717]">{report.traffic.score}</strong> /{" "}
                   {report.traffic.maxScore}
@@ -676,7 +762,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
 
             <div>
               <div className="mb-2 flex items-baseline justify-between text-[13px]">
-                <span className="font-medium text-[#171717]">Certificates</span>
+                <span className="font-medium text-[#171717]">{t.certificates}</span>
                 <span className="tabular-nums text-[#666666]">
                   <strong className="font-medium text-[#171717]">
                     {report.certificates.score}
@@ -703,7 +789,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
             {/* Traffic Encryption */}
             <div>
               <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
-                Traffic encryption
+                {t.trafficEncryption}
               </h3>
               <p className="mt-1.5 text-[13px] leading-[1.6] text-[#666666]">
                 <LinkedCopy text={report.traffic.summary} />
@@ -731,7 +817,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
             {/* Certificates */}
             <div>
               <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
-                Certificates
+                {t.certificates}
               </h3>
               <p className="mt-1.5 text-[13px] leading-[1.6] text-[#666666]">
                 <LinkedCopy text={report.certificates.summary} />
@@ -762,7 +848,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
             <section className="mt-10 border-t border-[#eaeaea] pt-8">
               <div className="flex items-baseline justify-between gap-4">
                 <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
-                  Certificate chain
+                  {t.certificateChain}
                 </h3>
                 <span
                   aria-hidden={!showWatermark}
@@ -770,7 +856,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                     showWatermark ? "opacity-100" : "opacity-0"
                   }`}
                 >
-                  ismywebsitepostquantum.com
+                  {BRAND_WATERMARK}
                 </span>
               </div>
 
@@ -779,19 +865,19 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                   <thead>
                     <tr className="border-b border-[#eaeaea] text-[12px] font-medium text-[#666666]">
                       <th scope="col" className="pb-2.5 pr-4 font-medium">
-                        Role
+                        {t.colRole}
                       </th>
                       <th scope="col" className="pb-2.5 pr-4 font-medium">
-                        Subject
+                        {t.colSubject}
                       </th>
                       <th scope="col" className="pb-2.5 pr-4 font-medium">
-                        Public key
+                        {t.colPublicKey}
                       </th>
                       <th scope="col" className="pb-2.5 pr-4 font-medium">
-                        Signature
+                        {t.colSignature}
                       </th>
                       <th scope="col" className="pb-2.5 text-right font-medium">
-                        Lifetime
+                        {t.colLifetime}
                       </th>
                     </tr>
                   </thead>
@@ -805,7 +891,13 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                       );
                       return (
                         <tr key={cert.fingerprint256 || i} className="align-baseline">
-                          <td className="py-2.5 pr-4 capitalize text-[#666666]">{cert.role}</td>
+                          <td className="py-2.5 pr-4 text-[#666666]">
+                            {cert.role === "leaf"
+                              ? t.roleLeaf
+                              : cert.role === "root"
+                                ? t.roleRoot
+                                : t.roleIntermediate}
+                          </td>
                           <td className="py-2.5 pr-4 text-[#171717]">
                             <div className="max-w-[240px] truncate" title={cert.subject}>
                               {cert.subject}
@@ -819,7 +911,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                             <div>{cert.crypto.publicKeyLabel}</div>
                             {isDeprecatedP256Ca && (
                               <div className="mt-0.5 font-sans text-[11px] text-[#cb2431]">
-                                Chrome cutoff Mar 15, 2027
+                                {t.chromeCutoff}
                               </div>
                             )}
                           </td>
@@ -827,7 +919,8 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                             {cert.crypto.signatureAlgorithm}
                           </td>
                           <td className="py-2.5 text-right tabular-nums whitespace-nowrap text-[#666666]">
-                            {cert.lifetimeDays.toLocaleString()}d
+                            {cert.lifetimeDays.toLocaleString(locale)}
+                            {t.daysSuffix}
                           </td>
                         </tr>
                       );
@@ -843,7 +936,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
             <section id="next-steps" className="mt-10 scroll-mt-8 border-t border-[#eaeaea] pt-8">
               <div className="flex items-baseline justify-between gap-4">
                 <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-[#171717]">
-                  {report.noActionNeeded ? "Status" : "Recommended next steps"}
+                  {report.noActionNeeded ? t.status : t.nextSteps}
                 </h3>
                 <span
                   aria-hidden={!showWatermark}
@@ -851,7 +944,7 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
                     showWatermark ? "opacity-100" : "opacity-0"
                   }`}
                 >
-                  ismywebsitepostquantum.com
+                  {BRAND_WATERMARK}
                 </span>
               </div>
 
@@ -881,39 +974,59 @@ export function Scanner({ initialDomain }: { initialDomain?: string }) {
       )}
       </div>
 
+      {/* Abstracta call to action */}
+      <section
+        aria-label={t.ctaLabel}
+        className="mt-10 rounded-xl bg-[#F5F0FF] px-5 py-6 sm:mt-16 sm:flex sm:items-center sm:justify-between sm:gap-8 sm:px-8 sm:py-7"
+      >
+        <div className="max-w-md">
+          <h2 className="text-[17px] leading-[1.3] font-semibold tracking-[-0.01em] text-[#3C1464]">
+            {t.ctaTitle}
+          </h2>
+          <p className="mt-1.5 text-[13px] leading-[1.6] text-[#4D4D4D]">
+            {t.ctaBody}
+          </p>
+          <p className="mt-2 text-[13px] leading-[1.6] text-[#4D4D4D]">
+            {t.learnMorePrompt}{" "}
+            <a
+              href={t.learnMoreUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-[#754BDE] underline underline-offset-2 transition hover:text-[#3C1464]"
+            >
+              {t.learnMoreLink}
+            </a>
+          </p>
+        </div>
+        <a
+          href={BRAND_CONTACT_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-4 inline-flex h-11 shrink-0 items-center justify-center rounded-md bg-[#754BDE] px-5 text-[14px] font-medium text-white transition hover:bg-[#3C1464] sm:mt-0"
+        >
+          {t.ctaButton}
+        </a>
+      </section>
+
       {/* Minimal Footer */}
-      <footer className="mt-8 border-t border-[#eaeaea] pt-6 text-center sm:mt-16 sm:pt-8">
-        <p className="mx-auto max-w-xl text-[13px] leading-[1.6] text-[#666666]">
-          Scores combine traffic encryption (60 pts) and X.509 certificate chain readiness (40 pts)
-          based on observable network checks (
-          <a
-            href="https://github.com/rauchg/ismywebsitepostquantum#scoring-algorithm-100-points"
-            target="_blank"
-            rel="noreferrer"
-            className="text-[#333333] underline underline-offset-2 transition hover:text-[#171717]"
-          >
-            scoring table
+      <footer className="mt-8 text-center">
+        <p className="mx-auto max-w-xl text-[13px] leading-[1.6] text-[#595959]">
+          {t.footerScoresBefore}
+          <a href={SCORING_TABLE_URL} target="_blank" rel="noreferrer" className="text-[#333333] underline underline-offset-2 transition hover:text-[#754BDE]">
+            {t.footerScoringTable}
           </a>
-          ). This check is open source and derived from the best available information. MIT
-          licensed and contributions welcome on{" "}
-          <a
-            href="https://github.com/rauchg/ismywebsitepostquantum"
-            target="_blank"
-            rel="noreferrer"
-            className="text-[#333333] underline underline-offset-2 transition hover:text-[#171717]"
-          >
-            GitHub
+          {t.footerScoresAfter}
+        </p>
+        <p className="mx-auto mt-3 max-w-xl text-[12px] leading-[1.6] text-[#8f8f8f]">
+          {t.footerProvidedBy}{" "}
+          <a href={BRAND_URL} target="_blank" rel="noreferrer" className="text-[#333333] underline underline-offset-2 transition hover:text-[#754BDE]">
+            Abstracta
           </a>
-          {" - made by "}
-          <a
-            href="https://x.com/rauchg"
-            target="_blank"
-            rel="noreferrer"
-            className="text-[#333333] underline underline-offset-2 transition hover:text-[#171717]"
-          >
-            @rauchg
-          </a>
-          .
+          {t.footerTagline}{" "}
+          <a href={UPSTREAM_REPO_URL} target="_blank" rel="noreferrer" className="text-[#333333] underline underline-offset-2 transition hover:text-[#754BDE]">
+            ismywebsitepostquantum
+          </a>{" "}
+          {t.footerProjectBy}
         </p>
       </footer>
     </div>

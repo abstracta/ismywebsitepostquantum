@@ -1,8 +1,24 @@
-# Is my website post-quantum?
+# Is my website post-quantum? (Abstracta edition)
 
-Live TLS 1.3 handshake probe and X.509 certificate chain inspector that scores any public website on post-quantum readiness: **[ismywebsitepostquantum.vercel.app](https://ismywebsitepostquantum.vercel.app)**.
+Abstracta-branded version of the open source [ismywebsitepostquantum](https://github.com/rauchg/ismywebsitepostquantum) project by Guillermo Rauch (MIT license). It runs a live TLS 1.3 handshake probe and an X.509 certificate chain inspection, and scores any public website on post-quantum readiness.
 
-This check is open source and based solely on observable network checks, derived from the best available public cryptographic guidance (NIST FIPS 203/204/205, IETF RFC 10024, and the December 2026 ONCD/NSA/CISA post-quantum transition advisories). MIT licensed and contributions are welcome.
+The probe and the scoring engine are unchanged from the original project. This edition changes the branding (logo, Sora typeface, Abstracta palette), adds a contact section, and removes links to the original deployment.
+
+## Configuration
+
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_SITE_URL` | Public URL of the deployment, used for Open Graph metadata. Defaults to `http://localhost:3000`. |
+
+Branding values (contact URL, watermark, names) live in [`src/lib/brand.ts`](./src/lib/brand.ts).
+
+## Languages
+
+The interface and the report are available in English and Spanish. The language is resolved in the browser: `?lang=es` (or `?lang=en`) wins, then the visitor's saved choice, then the browser language. Share a Spanish report with `/<domain>?lang=es`.
+
+The scoring engine emits English text and is kept identical to the upstream project. Spanish is applied afterwards by [`src/lib/i18n/report-es.ts`](./src/lib/i18n/report-es.ts), which matches each emitted string against a template table; a string without a template is shown in English. When upstream changes or adds report text, add the matching template there. Interface strings live in [`src/lib/i18n/ui.ts`](./src/lib/i18n/ui.ts). Social preview cards and page titles remain in English.
+
+On Vercel, results are cached for 5 minutes with Runtime Cache and fresh scans are protected with BotID. Outside Vercel both degrade gracefully (no cache, no bot verification), so add rate limiting before exposing it publicly on other hosting.
 
 ---
 
